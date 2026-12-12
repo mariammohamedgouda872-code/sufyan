@@ -32,22 +32,15 @@ jobs:
           gradle-version: 8.11.1
 
       - name: Build debug APK
-        run: gradle assembleDebug --no-daemon
+        run: |
+          gradle assembleDebug --no-daemon
+          mkdir -p "$RUNNER_TEMP/out"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out/app-debug.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: sufyan-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-
-      - name: Publish APK as a release
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete apk-latest --yes --cleanup-tag || true
-          gh release create apk-latest app/build/outputs/apk/debug/app-debug.apk \
-            --title "Sufyan debug APK" \
-            --notes "نسخة تجربة. نزّل app-debug.apk وثبّته على الموبايل."
+          path: ${{ runner.temp }}/out/app-debug.apk
 
       - name: Decode keystore
         if: env.HAS_KEYSTORE == 'true'
@@ -69,3 +62,28 @@ jobs:
         with:
           name: sufyan-release-aab
           path: app/build/outputs/bundle/release/app-release.aab
+
+      # نسخة تجربة من غير خدمات المساعد الرقمي، لو موبايل رفض تثبيت النسخة الكاملة
+      - name: Build lite APK (no assistant services)
+        run: |
+          python3 - <<'EOF'
+          import re
+          p = "app/src/main/AndroidManifest.xml"
+          s = open(p, encoding="utf8").read()
+          for n in ("SufyanInteractionService", "SufyanSessionService", "SufyanRecognitionService"):
+              s = re.sub(r'\s*<service\s+android:name="\.' + n + r'".*?(?:</service>|/>)', "", s, count=1, flags=re.S)
+          open(p, "w", encoding="utf8").write(s)
+          EOF
+          grep -c "Sufyan" app/src/main/AndroidManifest.xml || true
+          gradle assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out/app-lite.apk"
+
+      - name: Publish APKs as a release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete apk-latest --yes --cleanup-tag || true
+          gh release create apk-latest "$RUNNER_TEMP/out/app-debug.apk" "$RUNNER_TEMP/out/app-lite.apk" \
+            --title "Sufyan debug APK" \
+            --notes "app-debug.apk هي النسخة الكاملة. app-lite.apk نسخة من غير المساعد الرقمي لو الموبايل رفض الكاملة."
