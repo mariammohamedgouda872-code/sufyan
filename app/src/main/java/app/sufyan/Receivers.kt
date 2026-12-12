@@ -31,5 +31,6 @@ class ActionReceiver : BroadcastReceiver() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         Scheduler.rescheduleAll(ctx)
+        TalkNotification.post(ctx)
     }
 }

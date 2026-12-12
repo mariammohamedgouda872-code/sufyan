@@ -221,6 +221,27 @@ class MainActivity : Activity() {
         if (missingPerms().isNotEmpty()) {
             add("محتاج صلاحيات: المايك والإشعارات والتقويم وجهات الاتصال") { requestPerms() }
         }
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+            add("أوبو وريلمي وفيفو بيقفلوا التطبيقات في الخلفية. اختار سفيان وبعدها «بدون قيود» عشان المنبه يرنّ") {
+                try {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                } catch (e: Exception) {
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + packageName)))
+                }
+            }
+        }
+        val assistant = Settings.Secure.getString(contentResolver, "assistant") ?: ""
+        if (!assistant.contains(packageName)) {
+            add("خلّي سفيان مساعدك الرقمي (زي Google Assistant) عشان تناديه بالضغطة الطويلة على زرار الباور حتى والموبايل مقفول") {
+                try {
+                    startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS))
+                } catch (e: Exception) {
+                    startActivity(Intent(Settings.ACTION_SETTINGS))
+                }
+            }
+        }
+        TalkNotification.post(this)
     }
 
     /* ---------- القائمة ---------- */
@@ -418,7 +439,7 @@ class MainActivity : Activity() {
         }
         try {
             recognizer?.destroy()
-            val r = SpeechRecognizer.createSpeechRecognizer(this)
+            val r = createRecognizer(this)
             r.setRecognitionListener(object : SimpleListener() {
                 override fun onReadyForSpeech(params: Bundle?) {
                     micBtn.text = "…"

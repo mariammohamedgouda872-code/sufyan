@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.os.Bundle
 import android.speech.RecognitionListener
+import android.speech.RecognitionService
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
@@ -88,6 +89,24 @@ abstract class SimpleListener : RecognitionListener {
     override fun onResults(results: Bundle?) {}
     override fun onPartialResults(partialResults: Bundle?) {}
     override fun onEvent(eventType: Int, params: Bundle?) {}
+}
+
+/**
+ * لما سفيان يبقى هو المساعد الافتراضي، أندرويد ممكن يخلي خدمة التعرف الافتراضية هي بتاعته (وهي فاضية).
+ * عشان كده بنختار خدمة جوجل صراحةً، ولو مش موجودة بنختار أي خدمة تانية غير بتاعتنا.
+ */
+fun createRecognizer(ctx: Context): SpeechRecognizer {
+    try {
+        val found = ctx.packageManager.queryIntentServices(Intent(RecognitionService.SERVICE_INTERFACE), 0)
+            .map { it.serviceInfo }
+            .filter { it.packageName != ctx.packageName }
+        val pick = found.firstOrNull { it.packageName.contains("google") } ?: found.firstOrNull()
+        if (pick != null) {
+            return SpeechRecognizer.createSpeechRecognizer(ctx, android.content.ComponentName(pick.packageName, pick.name))
+        }
+    } catch (e: Exception) {
+    }
+    return SpeechRecognizer.createSpeechRecognizer(ctx)
 }
 
 fun recognizerIntent(): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)

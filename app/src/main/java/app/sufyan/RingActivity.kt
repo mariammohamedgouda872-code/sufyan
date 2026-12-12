@@ -141,7 +141,7 @@ class RingActivity : Activity() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) return
         try {
             recognizer?.destroy()
-            val r = SpeechRecognizer.createSpeechRecognizer(this)
+            val r = createRecognizer(this)
             r.setRecognitionListener(object : SimpleListener() {
                 override fun onReadyForSpeech(params: Bundle?) {
                     status.text = "بسمعك… قول تم أو أجّل"
