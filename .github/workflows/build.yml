@@ -77,6 +77,12 @@ jobs:
           grep -c "Sufyan" app/src/main/AndroidManifest.xml || true
           gradle assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/out/app-lite.apk"
+          BT="$ANDROID_HOME/build-tools/36.0.0"
+          sha256sum "$RUNNER_TEMP"/out/*.apk
+          for f in app-debug app-lite; do
+            echo "CHECK $f assistant-service-count:"
+            "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$RUNNER_TEMP/out/$f.apk" | grep -c "SufyanInteractionService" || true
+          done
 
       - name: Publish APKs as a release
         if: github.ref == 'refs/heads/main'
