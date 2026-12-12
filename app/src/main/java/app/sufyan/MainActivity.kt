@@ -1,0 +1,606 @@
+package app.sufyan
+
+import android.Manifest
+import android.app.Activity
+import android.app.AlertDialog
+import android.app.DatePickerDialog
+import android.app.NotificationManager
+import android.app.TimePickerDialog
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.speech.SpeechRecognizer
+import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+import java.util.Calendar
+
+class MainActivity : Activity() {
+    private lateinit var dateText: TextView
+    private lateinit var banner: LinearLayout
+    private lateinit var listBox: LinearLayout
+    private lateinit var input: EditText
+    private lateinit var micBtn: Button
+    private var recognizer: SpeechRecognizer? = null
+    private var speaker: Speaker? = null
+    private val ui = Handler(Looper.getMainLooper())
+    private val tickRun = object : Runnable {
+        override fun run() {
+            refresh()
+            ui.postDelayed(this, 30000)
+        }
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun round(fill: Int, r: Int, stroke: Int = 0): GradientDrawable = GradientDrawable().apply {
+        setColor(fill)
+        cornerRadius = dp(r).toFloat()
+        if (stroke != 0) setStroke(dp(1), stroke)
+    }
+
+    private fun pill(text: String, fill: Int, textColor: Int, onClick: () -> Unit): Button = Button(this).apply {
+        this.text = text
+        isAllCaps = false
+        textSize = 14f
+        minHeight = 0
+        minimumHeight = 0
+        setPadding(dp(14), dp(8), dp(14), dp(8))
+        setTextColor(textColor)
+        background = round(fill, 12)
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { marginEnd = dp(8) }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        speaker = Speaker(this)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setBackgroundColor(getColor(R.color.bg))
+        }
+
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(8))
+        }
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        dateText = TextView(this).apply {
+            setTextColor(getColor(R.color.muted))
+            textSize = 14f
+        }
+        titles.addView(dateText)
+        titles.addView(TextView(this).apply {
+            text = "سفيان"
+            textSize = 34f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(getColor(R.color.ink))
+        })
+        head.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(pill("الإعدادات", getColor(R.color.surface), getColor(R.color.ink)) { openSettings() })
+        root.addView(head)
+
+        banner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), 0, dp(16), 0)
+        }
+        root.addView(banner)
+
+        listBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(8), dp(16), dp(16))
+        }
+        root.addView(ScrollView(this).apply { addView(listBox) }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(getColor(R.color.bg))
+        }
+        input = EditText(this).apply {
+            hint = "اكتب أو قول: فكرني الساعة 7 اكلم أحمد"
+            textSize = 16f
+            maxLines = 3
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            background = round(getColor(R.color.surface), 26, getColor(R.color.line))
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND) {
+                    submit(text.toString())
+                    true
+                } else false
+            }
+        }
+        micBtn = pill("🎤", getColor(R.color.accent), getColor(R.color.surface)) { startListening() }.apply {
+            textSize = 20f
+            layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(8) }
+        }
+        val send = pill("ابعت", getColor(R.color.accent), getColor(R.color.surface)) { submit(input.text.toString()) }
+        bar.addView(micBtn)
+        bar.addView(input, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        bar.addView(send)
+        root.addView(bar)
+
+        setContentView(root)
+        root.padForSystemBars()
+        requestPerms()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateBanner()
+        ui.removeCallbacks(tickRun)
+        ui.post(tickRun)
+        // لو كان في منبه مفوّت من قبل إعادة التشغيل، نتأكد إن كله متجدول
+        Scheduler.rescheduleAll(this)
+    }
+
+    override fun onPause() {
+        ui.removeCallbacks(tickRun)
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        try {
+            recognizer?.destroy()
+        } catch (e: Exception) {
+        }
+        speaker?.shutdown()
+        super.onDestroy()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        updateBanner()
+        refresh()
+    }
+
+    /* ---------- الصلاحيات ---------- */
+
+    private fun missingPerms(): List<String> {
+        val want = ArrayList<String>()
+        want.add(Manifest.permission.RECORD_AUDIO)
+        want.add(Manifest.permission.READ_CONTACTS)
+        want.add(Manifest.permission.READ_CALENDAR)
+        if (Build.VERSION.SDK_INT >= 33) want.add(Manifest.permission.POST_NOTIFICATIONS)
+        return want.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+    }
+
+    private fun requestPerms() {
+        val m = missingPerms()
+        if (m.isNotEmpty()) requestPermissions(m.toTypedArray(), 11)
+    }
+
+    private fun updateBanner() {
+        banner.removeAllViews()
+        fun add(text: String, onClick: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(10), dp(14), dp(10))
+                background = round(getColor(R.color.surface), 14, getColor(R.color.alarm))
+            }
+            row.addView(TextView(this).apply {
+                this.text = text
+                setTextColor(getColor(R.color.ink))
+                textSize = 14f
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(pill("فعّل", getColor(R.color.alarm), getColor(R.color.surface)) { onClick() })
+            banner.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { bottomMargin = dp(8) })
+        }
+        if (Build.VERSION.SDK_INT >= 34) {
+            val nm = getSystemService(NotificationManager::class.java)
+            if (!nm.canUseFullScreenIntent()) {
+                add("عشان المنبه يظهر ويتكلم والموبايل مقفول") {
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + packageName)))
+                }
+            }
+        }
+        if (missingPerms().isNotEmpty()) {
+            add("محتاج صلاحيات: المايك والإشعارات والتقويم وجهات الاتصال") { requestPerms() }
+        }
+    }
+
+    /* ---------- القائمة ---------- */
+
+    private fun refresh() {
+        val now = System.currentTimeMillis()
+        dateText.text = Fmt.dateLong(now)
+        listBox.removeAllViews()
+        val all = TaskStore.all(this).sortedBy { it.at }
+        val pending = all.filter { !it.done }
+        val late = pending.filter { it.at < now - 45000 }
+        val upcoming = pending.filter { it.at >= now - 45000 }
+        val done = all.filter { it.done }.sortedByDescending { it.at }.take(5)
+        val events = CalendarReader.between(this, now, now + 2 * 86400000L)
+
+        if (all.isEmpty() && events.isEmpty()) {
+            listBox.addView(TextView(this).apply {
+                text = "يومك فاضي.\nاكتب تحت أو دوس على المايك وقول مثلاً:\n• فكرني الساعة 7 اكلم أحمد\n• ابعت لماما واتس اني جاي بعد ساعة\n• صحيني بكرة 6 الصبح\n• إيه الجو النهاردة؟ (سؤال لجوجل)"
+                setTextColor(getColor(R.color.muted))
+                textSize = 16f
+                setPadding(dp(4), dp(24), dp(4), dp(24))
+                setLineSpacing(0f, 1.3f)
+            })
+            return
+        }
+        section("فاتت", late)
+        section("الجاي", upcoming)
+        if (events.isNotEmpty()) {
+            listBox.addView(header("من تقويم جوجل"))
+            events.forEach { listBox.addView(eventCard(it)) }
+        }
+        section("خلصت", done)
+    }
+
+    private fun header(text: String) = TextView(this).apply {
+        this.text = text
+        textSize = 17f
+        typeface = Typeface.DEFAULT_BOLD
+        setTextColor(getColor(R.color.ink))
+        setPadding(dp(2), dp(14), dp(2), dp(8))
+    }
+
+    private fun section(title: String, items: List<Task>) {
+        if (items.isEmpty()) return
+        listBox.addView(header(title))
+        items.forEach { listBox.addView(taskCard(it)) }
+    }
+
+    private fun kindColor(kind: String) = getColor(
+        when (kind) {
+            "call" -> R.color.call
+            "wa" -> R.color.wa
+            else -> R.color.alarm
+        }
+    )
+
+    private fun kindLabel(kind: String) = when (kind) {
+        "call" -> "مكالمة"
+        "wa" -> "واتساب"
+        else -> "منبه"
+    }
+
+    private fun cardBox(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        background = round(getColor(R.color.surface), 16, getColor(R.color.line))
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { bottomMargin = dp(10) }
+    }
+
+    private fun taskCard(t: Task): View {
+        val late = !t.done && t.at < System.currentTimeMillis() - 45000
+        val card = cardBox().apply { alpha = if (t.done) 0.55f else 1f }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(TextView(this).apply {
+            text = Fmt.time(t.at)
+            textSize = 20f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(getColor(R.color.accent))
+            minWidth = dp(76)
+        })
+        top.addView(TextView(this).apply {
+            text = t.title
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(getColor(R.color.ink))
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(top)
+        card.addView(TextView(this).apply {
+            text = kindLabel(t.kind) + " · " + (if (t.done) "خلصت" else Fmt.day(t.at) + " · " + Fmt.rel(t.at)) +
+                (if (t.kind != "alarm" && t.phone.isNotEmpty()) " · " + t.phone else "")
+            textSize = 13f
+            setTextColor(if (late) getColor(R.color.alarm) else kindColor(t.kind))
+            setPadding(0, dp(4), 0, dp(6))
+        })
+        if (t.kind == "wa" && t.msg.isNotEmpty()) {
+            card.addView(TextView(this).apply {
+                text = "«" + t.msg + "»"
+                textSize = 14f
+                setTextColor(getColor(R.color.muted))
+                setPadding(0, 0, 0, dp(6))
+            })
+        }
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        if (!t.done) {
+            if (t.kind == "call" && t.phone.isNotEmpty()) {
+                row.addView(pill("اتصل", getColor(R.color.call), getColor(R.color.surface)) { Actions.openAction(this, t) })
+            }
+            if (t.kind == "wa" && t.phone.isNotEmpty()) {
+                row.addView(pill("ابعت واتساب", getColor(R.color.wa), getColor(R.color.surface)) { Actions.openAction(this, t) })
+            }
+            row.addView(pill("تم", getColor(R.color.line), getColor(R.color.ink)) {
+                Actions.done(this, t.id)
+                refresh()
+            })
+        }
+        row.addView(pill("تعديل", getColor(R.color.line), getColor(R.color.ink)) { openEditor(t, false, true) })
+        card.addView(row)
+        return card
+    }
+
+    private fun eventCard(e: CalEvent): View {
+        val card = cardBox()
+        card.addView(TextView(this).apply {
+            text = e.title
+            textSize = 16f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(getColor(R.color.ink))
+        })
+        card.addView(TextView(this).apply {
+            text = Fmt.day(e.start) + (if (e.allDay) " · طول اليوم" else " · " + Fmt.time(e.start))
+            textSize = 13f
+            setTextColor(getColor(R.color.muted))
+            setPadding(0, dp(2), 0, 0)
+        })
+        return card
+    }
+
+    /* ---------- الأوامر والأسئلة ---------- */
+
+    private fun submit(textIn: String) {
+        val s = textIn.trim()
+        if (s.isEmpty()) return
+        val p = Parser.parse(s, { name -> Contacts.findPhone(this, name) })
+        if (!p.timeFound && p.kind == "alarm" && Parser.looksLikeQuestion(s)) {
+            input.setText("")
+            ask(s)
+            return
+        }
+        input.setText("")
+        openEditor(Task(kind = p.kind, title = p.title, at = p.at, phone = p.phone, name = p.name, msg = p.msg), true, p.timeFound)
+    }
+
+    private fun ask(q: String) {
+        if (Gemini.key(this).isBlank()) {
+            AlertDialog.Builder(this)
+                .setTitle("محتاج مفتاح Gemini")
+                .setMessage("عشان أجاوب على أسئلتك محتاج مفتاح Gemini API من Google AI Studio. ادخله من الإعدادات.")
+                .setPositiveButton("الإعدادات") { _, _ -> openSettings() }
+                .setNegativeButton("إلغاء", null)
+                .show()
+            return
+        }
+        Toast.makeText(this, "بسأل جوجل…", Toast.LENGTH_SHORT).show()
+        Gemini.ask(this, q) { ok, text ->
+            if (isFinishing) return@ask
+            if (ok) speaker?.say(text)
+            val tv = TextView(this).apply {
+                this.text = text
+                textSize = 17f
+                setTextColor(getColor(R.color.ink))
+                setLineSpacing(0f, 1.3f)
+                setPadding(dp(22), dp(10), dp(22), dp(10))
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            AlertDialog.Builder(this)
+                .setTitle(q)
+                .setView(ScrollView(this).apply { addView(tv) })
+                .setPositiveButton("تمام") { _, _ -> speaker?.stop() }
+                .show()
+        }
+    }
+
+    private fun startListening() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPerms()
+            return
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            Toast.makeText(this, "التعرف على الصوت مش متاح على الجهاز ده. اكتب بدله.", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            recognizer?.destroy()
+            val r = SpeechRecognizer.createSpeechRecognizer(this)
+            r.setRecognitionListener(object : SimpleListener() {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    micBtn.text = "…"
+                    input.hint = "بسمعك… اتكلم"
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    partialResults.allResults().firstOrNull()?.let { input.setText(it) }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    micBtn.text = "🎤"
+                    input.hint = "اكتب أو قول: فكرني الساعة 7 اكلم أحمد"
+                    results.allResults().firstOrNull()?.let {
+                        input.setText(it)
+                        submit(it)
+                    }
+                }
+
+                override fun onError(error: Int) {
+                    micBtn.text = "🎤"
+                    input.hint = "اكتب أو قول: فكرني الساعة 7 اكلم أحمد"
+                    if (error != SpeechRecognizer.ERROR_NO_MATCH && error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT) {
+                        Toast.makeText(this@MainActivity, "الصوت مش شغال دلوقتي. اكتب بدله.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            })
+            recognizer = r
+            r.startListening(recognizerIntent().putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true))
+        } catch (e: Exception) {
+            Toast.makeText(this, "الصوت مش شغال دلوقتي. اكتب بدله.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /* ---------- شاشة التأكيد والتعديل ---------- */
+
+    private fun openEditor(t: Task, isNew: Boolean, timeFound: Boolean) {
+        val cal = Calendar.getInstance().apply { timeInMillis = t.at }
+        var kind = t.kind
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val title = EditText(this).apply {
+            setText(t.title)
+            hint = "العنوان"
+        }
+        val timeBtn = Button(this).apply { isAllCaps = false }
+        fun refreshTime() {
+            timeBtn.text = Fmt.day(cal.timeInMillis) + "، " + Fmt.time(cal.timeInMillis)
+        }
+        refreshTime()
+        timeBtn.setOnClickListener {
+            DatePickerDialog(this, { _, y, m, d ->
+                cal.set(y, m, d)
+                TimePickerDialog(this, { _, hh, mm ->
+                    cal.set(Calendar.HOUR_OF_DAY, hh)
+                    cal.set(Calendar.MINUTE, mm)
+                    cal.set(Calendar.SECOND, 0)
+                    refreshTime()
+                }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), false).show()
+            }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+        }
+        val phone = EditText(this).apply {
+            setText(t.phone)
+            hint = "رقم الموبايل"
+            inputType = InputType.TYPE_CLASS_PHONE
+        }
+        val msg = EditText(this).apply {
+            setText(t.msg)
+            hint = "الرسالة اللي هتتبعت"
+        }
+        val group = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        val kinds = listOf("alarm" to "منبه", "call" to "مكالمة", "wa" to "واتساب")
+        fun updateVis() {
+            phone.visibility = if (kind == "alarm") View.GONE else View.VISIBLE
+            msg.visibility = if (kind == "wa") View.VISIBLE else View.GONE
+        }
+        kinds.forEach { (k, label) ->
+            val rb = RadioButton(this).apply {
+                text = label
+                id = View.generateViewId()
+                isChecked = (k == kind)
+                setOnClickListener {
+                    kind = k
+                    updateVis()
+                }
+            }
+            group.addView(rb)
+        }
+        form.addView(group)
+        form.addView(title)
+        form.addView(timeBtn)
+        form.addView(phone)
+        form.addView(msg)
+        updateVis()
+        if (isNew && !timeFound) {
+            form.addView(TextView(this).apply {
+                text = "ما لقيتش ميعاد في كلامك. حدده من الزرار."
+                setTextColor(getColor(R.color.alarm))
+                textSize = 13f
+            })
+        }
+
+        val builder = AlertDialog.Builder(this)
+            .setTitle(if (isNew) "تأكيد المهمة" else "تعديل المهمة")
+            .setView(ScrollView(this).apply { addView(form) })
+            .setPositiveButton("حفظ", null)
+            .setNegativeButton("إلغاء", null)
+        if (!isNew) builder.setNeutralButton("مسح", null)
+        val dialog = builder.create()
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val ttl = title.text.toString().trim()
+            val ph = phone.text.toString().trim()
+            if (ttl.isEmpty()) {
+                title.error = "اكتب عنوان"
+                return@setOnClickListener
+            }
+            if (kind != "alarm" && ph.isEmpty()) {
+                phone.error = "اكتب رقم الموبايل"
+                return@setOnClickListener
+            }
+            val at = cal.timeInMillis
+            val saved = t.copy(
+                kind = kind, title = ttl, at = at,
+                phone = if (kind == "alarm") "" else ph,
+                msg = if (kind == "wa") msg.text.toString().trim() else "",
+                fired = if (at == t.at) t.fired else false
+            )
+            TaskStore.upsert(this, saved)
+            Scheduler.cancel(this, saved.id)
+            Scheduler.schedule(this, saved)
+            dialog.dismiss()
+            refresh()
+            if (isNew) {
+                Toast.makeText(this, "اتحفظ", Toast.LENGTH_SHORT).show()
+                speaker?.say("تمام، هفكرك " + Fmt.day(at) + " " + Fmt.spoken(at))
+            }
+        }
+        if (!isNew) {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                Actions.delete(this, t.id)
+                dialog.dismiss()
+                refresh()
+            }
+        }
+    }
+
+    /* ---------- الإعدادات: مفتاح Gemini ---------- */
+
+    private fun openSettings() {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        form.addView(TextView(this).apply {
+            text = "عشان تسأل سفيان أي حاجة، ادخل مفتاح Gemini API (من Google AI Studio). المفتاح بيتخزن على موبايلك بس. لما تسأل، بيتبعت لجوجل السؤال مع مهامك ومواعيد تقويمك القريبة."
+            textSize = 13f
+            setTextColor(getColor(R.color.muted))
+        })
+        val key = EditText(this).apply {
+            hint = "مفتاح Gemini API"
+            setText(Gemini.key(this@MainActivity))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val model = EditText(this).apply {
+            hint = "اسم الموديل"
+            setText(Gemini.model(this@MainActivity))
+        }
+        form.addView(key)
+        form.addView(model)
+        AlertDialog.Builder(this)
+            .setTitle("الإعدادات")
+            .setView(ScrollView(this).apply { addView(form) })
+            .setPositiveButton("حفظ") { _, _ ->
+                Gemini.save(this, key.text.toString(), model.text.toString())
+                Toast.makeText(this, "اتحفظ", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+}

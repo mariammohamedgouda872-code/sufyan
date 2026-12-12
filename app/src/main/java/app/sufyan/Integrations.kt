@@ -1,0 +1,165 @@
+package app.sufyan
+
+import android.Manifest
+import android.content.ContentUris
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.CalendarContract
+import android.provider.ContactsContract
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** جهات الاتصال من الموبايل (اللي متزامنة مع حساب جوجل). */
+object Contacts {
+    fun findPhone(ctx: Context, name: String): String? {
+        if (ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null
+        val phone = ContactsContract.CommonDataKinds.Phone
+        try {
+            ctx.contentResolver.query(
+                phone.CONTENT_URI,
+                arrayOf(phone.NUMBER),
+                phone.DISPLAY_NAME + " LIKE ?",
+                arrayOf("%" + name + "%"),
+                null
+            )?.use { c ->
+                if (c.moveToFirst()) return c.getString(0)
+            }
+        } catch (e: Exception) {
+        }
+        return null
+    }
+}
+
+data class CalEvent(val title: String, val start: Long, val end: Long, val allDay: Boolean)
+
+/** مواعيد تقويم جوجل المتزامنة على الموبايل (قراءة فقط). */
+object CalendarReader {
+    fun between(ctx: Context, from: Long, to: Long): List<CalEvent> {
+        if (ctx.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+            return emptyList()
+        }
+        val b = CalendarContract.Instances.CONTENT_URI.buildUpon()
+        ContentUris.appendId(b, from)
+        ContentUris.appendId(b, to)
+        val out = ArrayList<CalEvent>()
+        try {
+            ctx.contentResolver.query(
+                b.build(),
+                arrayOf(
+                    CalendarContract.Instances.TITLE,
+                    CalendarContract.Instances.BEGIN,
+                    CalendarContract.Instances.END,
+                    CalendarContract.Instances.ALL_DAY
+                ),
+                null, null,
+                CalendarContract.Instances.BEGIN + " ASC"
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    out.add(CalEvent(c.getString(0) ?: "(بدون عنوان)", c.getLong(1), c.getLong(2), c.getInt(3) == 1))
+                }
+            }
+        } catch (e: Exception) {
+        }
+        return out
+    }
+}
+
+/**
+ * سؤال أي حاجة عن طريق Gemini API من جوجل.
+ * المفتاح بيدخله المستخدم من الإعدادات (من Google AI Studio) ومتخزن على الجهاز بس.
+ * لما بتسأل، بيتبعت مع السؤال مهامك ومواعيد تقويمك عشان الرد يبقى عارف يومك.
+ */
+object Gemini {
+    const val DEFAULT_MODEL = "gemini-3.8-flash"
+    private const val PREF = "sufyan"
+
+    fun key(ctx: Context): String =
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("gem_key", "") ?: ""
+
+    fun model(ctx: Context): String {
+        val m = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("gem_model", DEFAULT_MODEL) ?: DEFAULT_MODEL
+        return m.ifBlank { DEFAULT_MODEL }
+    }
+
+    fun save(ctx: Context, key: String, model: String) {
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+            .putString("gem_key", key.trim()).putString("gem_model", model.trim()).apply()
+    }
+
+    private fun systemPrompt(ctx: Context): String {
+        val now = System.currentTimeMillis()
+        val sb = StringBuilder()
+        sb.append("إنت سفيان، مساعد صوتي مصري. جاوب بالعامية المصرية وباختصار (جملتين أو تلاتة) لأن الرد هيتقرا بصوت عالي. ")
+        sb.append("لو السؤال عن يومه استخدم المعلومات اللي تحت، ولو مش متأكد قول إنك مش متأكد.\n")
+        sb.append("الوقت دلوقتي: ").append(Fmt.dateLong(now)).append("، ").append(Fmt.time(now)).append("\n")
+        val tasks = TaskStore.all(ctx).filter { !it.done }.sortedBy { it.at }.take(20)
+        sb.append("مهام المستخدم:\n")
+        if (tasks.isEmpty()) sb.append("- مفيش\n")
+        tasks.forEach { sb.append("- ").append(Fmt.day(it.at)).append(" ").append(Fmt.time(it.at)).append(": ").append(it.title).append("\n") }
+        val events = CalendarReader.between(ctx, now, now + 2 * 86400000L).take(20)
+        sb.append("مواعيد التقويم (48 ساعة جاية):\n")
+        if (events.isEmpty()) sb.append("- مفيش أو مفيش صلاحية للتقويم\n")
+        events.forEach { sb.append("- ").append(Fmt.day(it.start)).append(" ").append(Fmt.time(it.start)).append(": ").append(it.title).append("\n") }
+        return sb.toString()
+    }
+
+    /** onDone بيتنده على الـ UI thread. لو مفيش مفتاح بيرجع ok=false والنص "NO_KEY". */
+    fun ask(ctx: Context, question: String, onDone: (ok: Boolean, text: String) -> Unit) {
+        val app = ctx.applicationContext
+        val main = Handler(Looper.getMainLooper())
+        Thread {
+            var ok = false
+            var out = ""
+            try {
+                val k = key(app)
+                if (k.isBlank()) throw IllegalStateException("NO_KEY")
+                val body = JSONObject()
+                    .put(
+                        "systemInstruction",
+                        JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt(app))))
+                    )
+                    .put(
+                        "contents",
+                        JSONArray().put(
+                            JSONObject().put("role", "user")
+                                .put("parts", JSONArray().put(JSONObject().put("text", question)))
+                        )
+                    )
+                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/" + model(app) + ":generateContent")
+                val c = url.openConnection() as HttpURLConnection
+                c.requestMethod = "POST"
+                c.connectTimeout = 15000
+                c.readTimeout = 45000
+                c.doOutput = true
+                c.setRequestProperty("Content-Type", "application/json")
+                c.setRequestProperty("x-goog-api-key", k)
+                c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                val code = c.responseCode
+                val stream = if (code in 200..299) c.inputStream else c.errorStream
+                val txt = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                if (code !in 200..299) {
+                    val msg = try {
+                        JSONObject(txt).getJSONObject("error").getString("message")
+                    } catch (e: Exception) {
+                        txt.take(200)
+                    }
+                    throw RuntimeException("HTTP " + code + ": " + msg)
+                }
+                val parts = JSONObject(txt).getJSONArray("candidates").getJSONObject(0)
+                    .getJSONObject("content").getJSONArray("parts")
+                val sb = StringBuilder()
+                for (i in 0 until parts.length()) sb.append(parts.getJSONObject(i).optString("text"))
+                out = sb.toString().trim()
+                ok = out.isNotEmpty()
+                if (!ok) out = "ما جاليش رد."
+            } catch (e: Exception) {
+                out = if (e.message == "NO_KEY") "NO_KEY" else "حصلت مشكلة: " + (e.message ?: "")
+            }
+            main.post { onDone(ok, out) }
+        }.start()
+    }
+}

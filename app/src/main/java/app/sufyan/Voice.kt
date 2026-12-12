@@ -1,0 +1,99 @@
+package app.sufyan
+
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+/** نطق النص بصوت عالي (TextToSpeech). محتاج صوت عربي منزّل على الجهاز (Google Text-to-speech). */
+class Speaker(ctx: Context) : TextToSpeech.OnInitListener {
+    private val tts = TextToSpeech(ctx.applicationContext, this)
+    @Volatile
+    private var ready = false
+    private val queue = ArrayList<Triple<String, Int, (() -> Unit)?>>()
+    private val callbacks = ConcurrentHashMap<String, () -> Unit>()
+
+    override fun onInit(status: Int) {
+        if (status != TextToSpeech.SUCCESS) return
+        var r = tts.setLanguage(Locale("ar"))
+        if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+            r = tts.setLanguage(Locale.getDefault())
+        }
+        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) {
+                utteranceId?.let { callbacks.remove(it)?.invoke() }
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                utteranceId?.let { callbacks.remove(it)?.invoke() }
+            }
+        })
+        ready = true
+        synchronized(queue) {
+            queue.forEach { speakNow(it.first, it.second, it.third) }
+            queue.clear()
+        }
+    }
+
+    fun say(text: String, usage: Int = AudioAttributes.USAGE_ASSISTANT, onDone: (() -> Unit)? = null) {
+        if (ready) {
+            speakNow(text, usage, onDone)
+        } else {
+            synchronized(queue) { queue.add(Triple(text, usage, onDone)) }
+        }
+    }
+
+    private fun speakNow(text: String, usage: Int, onDone: (() -> Unit)?) {
+        tts.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(usage)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+        )
+        val id = "u" + System.nanoTime()
+        if (onDone != null) callbacks[id] = onDone
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
+    }
+
+    fun stop() {
+        tts.stop()
+    }
+
+    fun shutdown() {
+        try {
+            tts.stop()
+            tts.shutdown()
+        } catch (e: Exception) {
+        }
+    }
+}
+
+/** مستمع فاضي عشان نكتب اللي محتاجينه بس. */
+abstract class SimpleListener : RecognitionListener {
+    override fun onReadyForSpeech(params: Bundle?) {}
+    override fun onBeginningOfSpeech() {}
+    override fun onRmsChanged(rmsdB: Float) {}
+    override fun onBufferReceived(buffer: ByteArray?) {}
+    override fun onEndOfSpeech() {}
+    override fun onError(error: Int) {}
+    override fun onResults(results: Bundle?) {}
+    override fun onPartialResults(partialResults: Bundle?) {}
+    override fun onEvent(eventType: Int, params: Bundle?) {}
+}
+
+fun recognizerIntent(): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
+    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+
+fun Bundle?.allResults(): List<String> =
+    this?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: emptyList()
