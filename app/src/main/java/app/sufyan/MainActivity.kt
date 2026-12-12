@@ -114,6 +114,20 @@ class MainActivity : Activity() {
         }
         root.addView(talk)
 
+        val bubble = pill(if (BubbleService.enabled(this)) "🎙 فقاعة المايك: شغالة (اضغطي للإيقاف)" else "🎙 شغّلي فقاعة المايك فوق التطبيقات",
+            getColor(R.color.surface), getColor(R.color.ink)) {}
+        bubble.setOnClickListener {
+            if (!Settings.canDrawOverlays(this)) {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
+            } else {
+                val on = !BubbleService.enabled(this)
+                BubbleService.setEnabled(this, on)
+                bubble.text = if (on) "🎙 فقاعة المايك: شغالة (اضغطي للإيقاف)" else "🎙 شغّلي فقاعة المايك فوق التطبيقات"
+            }
+        }
+        root.addView(bubble, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(dp(16), 0, dp(16), dp(8)) })
+
         banner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), 0, dp(16), 0)
