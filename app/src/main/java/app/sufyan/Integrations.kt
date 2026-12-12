@@ -17,12 +17,11 @@ import java.net.URL
 object Contacts {
     fun findPhone(ctx: Context, name: String): String? {
         if (ctx.checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) return null
-        val phone = ContactsContract.CommonDataKinds.Phone
         try {
             ctx.contentResolver.query(
-                phone.CONTENT_URI,
-                arrayOf(phone.NUMBER),
-                phone.DISPLAY_NAME + " LIKE ?",
+                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+                ContactsContract.Contacts.DISPLAY_NAME + " LIKE ?",
                 arrayOf("%" + name + "%"),
                 null
             )?.use { c ->
