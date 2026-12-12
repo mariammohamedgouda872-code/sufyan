@@ -1,0 +1,237 @@
+package app.sufyan
+
+import android.accessibilityservice.AccessibilityService
+import android.app.Activity
+import android.app.KeyguardManager
+import android.app.Notification
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+
+/**
+ * خدمة إمكانية الوصول: بتدوس زرار "إرسال" في واتساب بدالك بعد ما المحادثة تتفتح والرسالة مكتوبة.
+ * لازم المستخدم يفعّلها بإيده من إعدادات إمكانية الوصول.
+ */
+class WaSendService : AccessibilityService() {
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        Wa.service = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (!Wa.armed || event == null) return
+        val pkg = event.packageName?.toString() ?: return
+        if (!pkg.startsWith("com.whatsapp")) return
+        tryClick()
+    }
+
+    /** بيدوّر على زرار الإرسال ويدوس عليه. بيرجع true لو داس. */
+    fun tryClick(): Boolean {
+        if (!Wa.armed) return false
+        val root = rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString() ?: return false
+        if (!pkg.startsWith("com.whatsapp")) return false
+        val node = findSend(root) ?: return false
+        if (node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            Wa.finish(true)
+            return true
+        }
+        return false
+    }
+
+    private fun findSend(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        for (id in listOf("com.whatsapp:id/send", "com.whatsapp.w4b:id/send")) {
+            val l = root.findAccessibilityNodeInfosByViewId(id)
+            if (!l.isNullOrEmpty()) return l[0]
+        }
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
+        while (queue.isNotEmpty() && visited < 500) {
+            val x = queue.removeFirst()
+            visited++
+            val d = x.contentDescription?.toString()?.lowercase() ?: ""
+            if (x.isClickable && (d == "send" || d == "إرسال" || d == "ارسال")) return x
+            for (i in 0 until x.childCount) x.getChild(i)?.let { queue.add(it) }
+        }
+        return null
+    }
+
+    override fun onInterrupt() {}
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (Wa.service === this) Wa.service = null
+        return super.onUnbind(intent)
+    }
+}
+
+object Wa {
+    @Volatile
+    var service: WaSendService? = null
+
+    @Volatile
+    var armed = false
+    private var deadline = 0L
+    private var callback: ((Boolean) -> Unit)? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    fun enabled(): Boolean = service != null
+
+    private fun waPackage(ctx: Context): String? {
+        for (p in listOf("com.whatsapp", "com.whatsapp.w4b")) {
+            try {
+                ctx.packageManager.getPackageInfo(p, 0)
+                return p
+            } catch (e: Exception) {
+            }
+        }
+        return null
+    }
+
+    fun chatIntent(ctx: Context, phone: String, msg: String): Intent {
+        val uri = Uri.parse("https://wa.me/" + Parser.toIntl(phone) + "?text=" + Uri.encode(msg))
+        val i = Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        waPackage(ctx)?.let { i.setPackage(it) }
+        return i
+    }
+
+    private val poll = object : Runnable {
+        override fun run() {
+            if (!armed) return
+            if (System.currentTimeMillis() > deadline) {
+                finish(false)
+                return
+            }
+            service?.tryClick()
+            if (armed) main.postDelayed(this, 700)
+        }
+    }
+
+    fun finish(ok: Boolean) {
+        if (!armed) return
+        armed = false
+        val c = callback
+        callback = null
+        main.removeCallbacks(poll)
+        main.post { c?.invoke(ok) }
+    }
+
+    /**
+     * بيفتح محادثة واتساب بالرسالة، ولو خدمة إمكانية الوصول شغالة بيدوس إرسال.
+     * لو الخدمة مش شغالة بيفتح المحادثة بس والمستخدم بيدوس إرسال بنفسه، وبنرجع false.
+     */
+    fun send(ctx: Context, phone: String, msg: String, cb: (Boolean) -> Unit) {
+        val intent = chatIntent(ctx, phone, msg)
+        if (service == null) {
+            try {
+                ctx.startActivity(intent)
+            } catch (e: Exception) {
+            }
+            cb(false)
+            return
+        }
+        armed = true
+        deadline = System.currentTimeMillis() + 25000
+        callback = cb
+        main.removeCallbacks(poll)
+        main.postDelayed(poll, 1200)
+        var started = false
+        try {
+            ctx.startActivity(intent)
+            started = true
+        } catch (e: Exception) {
+        }
+        if (!started || !Settings.canDrawOverlays(ctx)) {
+            // من غير صلاحية "الظهور فوق التطبيقات" أندرويد ممكن يمنع الفتح من الخلفية، فنعمل إشعار تدوسي عليه
+            notifyOpen(ctx, intent)
+        }
+    }
+
+    private fun notifyOpen(ctx: Context, intent: Intent) {
+        AlarmService.ensureChannels(ctx)
+        val pi = PendingIntent.getActivity(ctx, 21, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        ctx.getSystemService(NotificationManager::class.java).notify(
+            4351,
+            Notification.Builder(ctx, AlarmService.CH)
+                .setSmallIcon(android.R.drawable.ic_dialog_email)
+                .setContentTitle("سفيان: دوس هنا عشان تتفتح محادثة واتساب")
+                .setContentText("وبعدها هدوس إرسال بدالك")
+                .setContentIntent(pi)
+                .setFullScreenIntent(pi, true)
+                .setAutoCancel(true)
+                .build()
+        )
+    }
+
+    fun isLocked(ctx: Context): Boolean = ctx.getSystemService(KeyguardManager::class.java).isDeviceLocked
+
+    /** بيظهر شاشة طلب فك القفل (بصمة أو رقم) فوق شاشة القفل. */
+    fun promptUnlock(ctx: Context) {
+        AlarmService.ensureChannels(ctx)
+        val i = Intent(ctx, UnlockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pi = PendingIntent.getActivity(ctx, 22, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        ctx.getSystemService(NotificationManager::class.java).notify(
+            4352,
+            Notification.Builder(ctx, AlarmService.CH)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+                .setContentTitle("سفيان: افتح القفل عشان أبعت الرسالة")
+                .setContentIntent(pi)
+                .setFullScreenIntent(pi, true)
+                .setAutoCancel(true)
+                .build()
+        )
+        try {
+            ctx.startActivity(i)
+        } catch (e: Exception) {
+        }
+    }
+
+    fun clearPrompts(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.cancel(4351)
+        nm.cancel(4352)
+    }
+
+    fun goHome() {
+        service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+    }
+
+    fun lockScreen() {
+        if (Build.VERSION.SDK_INT >= 28) service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+    }
+}
+
+/** شاشة صغيرة بتطلب فك القفل فوق شاشة القفل. */
+class UnlockActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= 27) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        }
+        val km = getSystemService(KeyguardManager::class.java)
+        km.requestDismissKeyguard(this, object : KeyguardManager.KeyguardDismissCallback() {
+            override fun onDismissSucceeded() {
+                finish()
+            }
+
+            override fun onDismissCancelled() {
+                finish()
+            }
+
+            override fun onDismissError() {
+                finish()
+            }
+        })
+    }
+}

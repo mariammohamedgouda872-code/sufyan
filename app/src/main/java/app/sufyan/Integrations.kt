@@ -113,7 +113,12 @@ object Gemini {
     }
 
     /** onDone بيتنده على الـ UI thread. لو مفيش مفتاح بيرجع ok=false والنص "NO_KEY". */
-    fun ask(ctx: Context, question: String, onDone: (ok: Boolean, text: String) -> Unit) {
+    fun ask(
+        ctx: Context,
+        question: String,
+        history: List<Pair<String, String>> = emptyList(),
+        onDone: (ok: Boolean, text: String) -> Unit
+    ) {
         val app = ctx.applicationContext
         val main = Handler(Looper.getMainLooper())
         Thread {
@@ -122,19 +127,25 @@ object Gemini {
             try {
                 val k = key(app)
                 if (k.isBlank()) throw IllegalStateException("NO_KEY")
+                val contents = JSONArray()
+                history.forEach { (role, text) ->
+                    contents.put(
+                        JSONObject().put("role", role)
+                            .put("parts", JSONArray().put(JSONObject().put("text", text)))
+                    )
+                }
+                contents.put(
+                    JSONObject().put("role", "user")
+                        .put("parts", JSONArray().put(JSONObject().put("text", question)))
+                )
+
                 fun buildBody(search: Boolean): JSONObject {
                     val body = JSONObject()
                         .put(
                             "systemInstruction",
                             JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt(app))))
                         )
-                        .put(
-                            "contents",
-                            JSONArray().put(
-                                JSONObject().put("role", "user")
-                                    .put("parts", JSONArray().put(JSONObject().put("text", question)))
-                            )
-                        )
+                        .put("contents", contents)
                     if (search) body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
                     return body
                 }

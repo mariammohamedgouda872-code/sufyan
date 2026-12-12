@@ -283,6 +283,41 @@ object Parser {
         return Parsed(kind, at, timeFound, title, phone, name, msg)
     }
 
+    private val R_SAVE = Regex("${L0}(?:سجل|سجلي|ضيف|ضيفي|احفظ|احفظي|خزن|خزني|اضف|اضيف)${L1}")
+    private val R_REMINDER = Regex("${L0}(?:فكرني|ذكرني|نبهني|صحيني|اصحيني|منبه|اضبط|ظبط|ظبطلي|حطلي)${L1}")
+    private val R_YES = Regex("${L0}(?:ايوه|ايوا|ايو|اه|تمام|ابعت|ابعتها|ابعتيها|اوك|اوكي|اكيد|ماشي|نعم|صح|yes|ok)${L1}")
+    private val R_NO = Regex("${L0}(?:لا|الغي|الغيها|الغاء|بلاش|ماتبعتش|مش عايز|مش عايزه|no)${L1}")
+    private val R_STOP = Regex("${L0}(?:خلاص|سلام|مع السلامه|اقفل|اقفلي|كفايه|باي|bye|انهي المحادثه|وقف المحادثه|وقفي المحادثه)${L1}")
+    private val CONTACT_STOP = setOf(
+        "سجل", "سجلي", "ضيف", "ضيفي", "احفظ", "احفظي", "خزن", "خزني", "اضف", "اضيف", "رقم", "الرقم", "اسم", "اسمه",
+        "اسمها", "باسم", "ده", "دي", "هو", "هي", "جديد", "في", "على", "علي", "دفتر", "الاسماء", "الارقام", "عندي",
+        "ليا", "لي", "ب", "ل", "من", "جهه", "اتصال"
+    )
+
+    /** "سجل رقم أحمد 01012345678" بيرجع (أحمد، 01012345678). */
+    fun parseContact(text: String): Pair<String, String>? {
+        if (!R_SAVE.containsMatchIn(normLoose(text))) return null
+        val n = norm(text)
+        val pm = R_PHONE.find(n) ?: return null
+        val phone = pm.value.replace(Regex("[^\\d+]"), "")
+        val rest = text.removeRange(pm.range.first, pm.range.last + 1)
+        val tokens = rest.split(Regex("\\s+"))
+            .map { it.trim('،', ',', '.', '؟', '?') }
+            .filter { it.isNotEmpty() && normLoose(it) !in CONTACT_STOP }
+        val name = tokens.take(3).joinToString(" ")
+        if (name.isEmpty()) return null
+        return Pair(name, phone)
+    }
+
+    /** أول رقم تليفون في الجملة، أو null. */
+    fun findPhone(text: String): String? =
+        R_PHONE.find(norm(text))?.value?.replace(Regex("[^\\d+]"), "")
+
+    fun hasReminderWord(text: String): Boolean = R_REMINDER.containsMatchIn(normLoose(text))
+    fun isNo(text: String): Boolean = R_NO.containsMatchIn(normLoose(text))
+    fun isYes(text: String): Boolean = !isNo(text) && R_YES.containsMatchIn(normLoose(text))
+    fun isStop(text: String): Boolean = R_STOP.containsMatchIn(normLoose(text))
+
     /** هل الجملة أمر لمهمة؟ أي حاجة غير كده بتتعامل كسؤال. */
     fun looksLikeTask(text: String, p: Parsed): Boolean {
         if (p.kind != "alarm") return true

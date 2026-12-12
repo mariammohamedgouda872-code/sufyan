@@ -20,6 +20,10 @@ class AlarmReceiver : BroadcastReceiver() {
 
 class ActionReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
+        if (intent.action == ConversationService.ACT_STOP) {
+            ConversationService.stop(ctx)
+            return
+        }
         val id = intent.getStringExtra("id") ?: return
         when (intent.action) {
             Actions.ACT_DONE -> Actions.done(ctx, id)

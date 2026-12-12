@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">سفيان</string>
+    <string name="acc_desc">بيدوس زرار الإرسال في واتساب بدالك لما تقولي لسفيان يبعت رسالة. بيشتغل في واتساب بس ومش بيقرا أي محادثات.</string>
 </resources>

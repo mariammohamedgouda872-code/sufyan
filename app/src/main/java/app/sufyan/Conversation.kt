@@ -1,0 +1,420 @@
+package app.sufyan
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
+import android.media.AudioAttributes
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import android.speech.SpeechRecognizer
+import android.telecom.TelecomManager
+
+/**
+ * وضع المحادثة: سفيان بيسمعك، بيرد بصوت عالي، وبيسمعك تاني، لحد ما تقولي "خلاص" أو يعدي 3 دقايق من غير كلام.
+ * بيشتغل حتى والشاشة مقفولة، وبينفذ: اتصال مباشر، إرسال واتساب، تسجيل أرقام، مواعيد، وأسئلة لجوجل.
+ */
+class ConversationService : Service() {
+
+    companion object {
+        const val CH = "sufyan_conv"
+        const val NID = 4400
+        const val ACT_STOP = "app.sufyan.STOP_CONV"
+        private const val IDLE_MS = 3 * 60 * 1000L
+
+        @Volatile
+        var running = false
+
+        fun start(ctx: Context) {
+            if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+            try {
+                ctx.startForegroundService(Intent(ctx, ConversationService::class.java))
+            } catch (e: Exception) {
+            }
+        }
+
+        fun stop(ctx: Context) {
+            ctx.stopService(Intent(ctx, ConversationService::class.java))
+        }
+    }
+
+    private enum class Mode { NORMAL, CONFIRM_WA, ASK_MSG, ASK_NUMBER, ASK_WHO, ASK_TIME }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var speaker: Speaker? = null
+    private var recognizer: SpeechRecognizer? = null
+    private var wake: PowerManager.WakeLock? = null
+    private var lastHeard = 0L
+    private var errors = 0
+    private var sayToken = 0
+    private var mode = Mode.NORMAL
+    private val history = ArrayList<Pair<String, String>>()
+
+    // حالة الطلب اللي مستني معلومة ناقصة
+    private var pKind = ""
+    private var pName = ""
+    private var pPhone = ""
+    private var pMsg = ""
+    private var pParsed: Parsed? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (running) return START_NOT_STICKY
+        running = true
+        startAsForeground()
+        wake = (getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sufyan:conv").apply { acquire(30 * 60 * 1000L) }
+        speaker = Speaker(this)
+        lastHeard = System.currentTimeMillis()
+        say("أيوه، سامعك.") { listen() }
+        return START_NOT_STICKY
+    }
+
+    private fun startAsForeground() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CH, "المحادثة مع سفيان", NotificationManager.IMPORTANCE_LOW))
+        val stop = PendingIntent.getBroadcast(
+            this, 31, Intent(this, ActionReceiver::class.java).setAction(ACT_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val n = Notification.Builder(this, CH)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("سفيان سامعك")
+            .setContentText("قول «خلاص» عشان أقفل")
+            .setOngoing(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .addAction(Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_media_pause), "إيقاف", stop).build())
+            .build()
+        if (Build.VERSION.SDK_INT >= 30) {
+            startForeground(NID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+        } else {
+            startForeground(NID, n)
+        }
+    }
+
+    /* ---------- كلام وسمع ---------- */
+
+    private fun say(text: String, then: (() -> Unit)? = null) {
+        val token = ++sayToken
+        var fired = false
+        val fire = {
+            if (!fired && token == sayToken && running) {
+                fired = true
+                then?.invoke()
+            }
+        }
+        speaker?.say(text, AudioAttributes.USAGE_ASSISTANT) { handler.post { fire() } }
+        // لو الصوت العربي مش منزّل أو التنطق وقف، منفضلش مستنيين للأبد
+        handler.postDelayed({ fire() }, 6000L + text.length * 110L)
+    }
+
+    private fun listen() {
+        if (!running) return
+        if (System.currentTimeMillis() - lastHeard > IDLE_MS) {
+            say("هقفل المحادثة دلوقتي. دوس على الزرار لما تحتاجني.") { stopSelf() }
+            return
+        }
+        try {
+            recognizer?.destroy()
+            val r = createRecognizer(this)
+            r.setRecognitionListener(object : SimpleListener() {
+                override fun onResults(results: Bundle?) {
+                    val t = results.allResults().firstOrNull()
+                    if (t.isNullOrBlank()) {
+                        handler.postDelayed({ listen() }, 300)
+                        return
+                    }
+                    errors = 0
+                    lastHeard = System.currentTimeMillis()
+                    handle(t)
+                }
+
+                override fun onError(error: Int) {
+                    when (error) {
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                            errors = 0
+                            handler.postDelayed({ listen() }, 300)
+                        }
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> stopSelf()
+                        else -> {
+                            errors++
+                            if (errors >= 8) {
+                                say("الصوت مش شغال دلوقتي. هقفل المحادثة.") { stopSelf() }
+                            } else {
+                                handler.postDelayed({ listen() }, if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1000 else 1500)
+                            }
+                        }
+                    }
+                }
+            })
+            recognizer = r
+            r.startListening(recognizerIntent())
+        } catch (e: Exception) {
+            errors++
+            if (errors >= 8) stopSelf() else handler.postDelayed({ listen() }, 2000)
+        }
+    }
+
+    private fun reply(text: String) = say(text) { listen() }
+
+    /* ---------- فهم الأوامر ---------- */
+
+    private fun handle(raw: String) {
+        when (mode) {
+            Mode.CONFIRM_WA -> {
+                if (Parser.isNo(raw)) {
+                    mode = Mode.NORMAL
+                    reply("تمام، الغيت الرسالة.")
+                } else if (Parser.isYes(raw)) {
+                    mode = Mode.NORMAL
+                    sendWa()
+                } else {
+                    reply("قول ابعت أو لا.")
+                }
+                return
+            }
+            Mode.ASK_MSG -> {
+                if (Parser.isNo(raw) || Parser.isStop(raw)) {
+                    mode = Mode.NORMAL
+                    reply("تمام، الغيت.")
+                    return
+                }
+                pMsg = raw.trim()
+                confirmWa()
+                return
+            }
+            Mode.ASK_NUMBER -> {
+                val ph = Parser.findPhone(raw)
+                if (ph != null) {
+                    if (pName.isNotEmpty()) ContactBook.upsert(this, pName, ph)
+                    pPhone = ph
+                    mode = Mode.NORMAL
+                    continuePending()
+                } else if (Parser.isNo(raw) || Parser.isStop(raw)) {
+                    mode = Mode.NORMAL
+                    reply("تمام، الغيت.")
+                } else {
+                    reply("ما فهمتش الرقم. قوله أرقام، أو قول لا.")
+                }
+                return
+            }
+            Mode.ASK_WHO -> {
+                if (Parser.isNo(raw) || Parser.isStop(raw)) {
+                    mode = Mode.NORMAL
+                    reply("تمام، الغيت.")
+                    return
+                }
+                pName = raw.trim().trimEnd('.', '،', '؟', '?')
+                pPhone = ContactBook.phoneFor(this, pName) ?: ""
+                mode = Mode.NORMAL
+                continuePending()
+                return
+            }
+            Mode.ASK_TIME -> {
+                val base = pParsed
+                mode = Mode.NORMAL
+                val p2 = Parser.parse(raw, { ContactBook.phoneFor(this, it) })
+                if (base != null && p2.timeFound) saveTask(base.copy(at = p2.at, timeFound = true))
+                else reply("مفهمتش الميعاد. قول المهمة تاني مع الساعة.")
+                return
+            }
+            Mode.NORMAL -> {}
+        }
+
+        if (Parser.isStop(raw)) {
+            say("حاضر. مع السلامة.") { stopSelf() }
+            return
+        }
+        Parser.parseContact(raw)?.let { (name, phone) ->
+            ContactBook.upsert(this, name, phone)
+            reply("سجلت رقم $name.")
+            return
+        }
+        val p = Parser.parse(raw, { ContactBook.phoneFor(this, it) })
+        val reminder = p.timeFound || Parser.hasReminderWord(raw)
+        when {
+            p.kind == "call" && !reminder -> {
+                pKind = "call"; pName = p.name; pPhone = p.phone; pMsg = ""
+                continuePending()
+            }
+            p.kind == "wa" && !reminder -> {
+                pKind = "wa"; pName = p.name; pPhone = p.phone; pMsg = p.msg
+                continuePending()
+            }
+            p.kind != "alarm" || reminder -> {
+                if (p.timeFound) saveTask(p)
+                else {
+                    pParsed = p
+                    mode = Mode.ASK_TIME
+                    reply("الساعة كام؟")
+                }
+            }
+            else -> answer(raw)
+        }
+    }
+
+    /** بيكمّل الطلب (اتصال أو واتساب) ويسأل عن أي معلومة ناقصة. */
+    private fun continuePending() {
+        if (pName.isEmpty() && pPhone.isEmpty()) {
+            mode = Mode.ASK_WHO
+            reply(if (pKind == "call") "أكلم مين؟" else "أبعت لمين؟")
+            return
+        }
+        if (pPhone.isEmpty()) {
+            mode = Mode.ASK_NUMBER
+            reply("مش لاقي رقم $pName. قولي الرقم أرقام، وأنا هسجله.")
+            return
+        }
+        if (pKind == "call") {
+            placeCall()
+        } else {
+            if (pMsg.isEmpty()) {
+                mode = Mode.ASK_MSG
+                reply("أقوله إيه؟")
+            } else confirmWa()
+        }
+    }
+
+    private fun confirmWa() {
+        mode = Mode.CONFIRM_WA
+        reply("هبعت ${if (pName.isNotEmpty()) "لـ $pName" else "الرسالة"}: $pMsg. أبعت؟")
+    }
+
+    /* ---------- التنفيذ ---------- */
+
+    private fun placeCall() {
+        val who = if (pName.isNotEmpty()) pName else pPhone
+        if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            reply("محتاج صلاحية الاتصال. فعّلها من التطبيق.")
+            return
+        }
+        val number = pPhone.replace(Regex("[^\\d+]"), "")
+        say("بكلم $who.") {
+            try {
+                getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), Bundle())
+            } catch (e: Exception) {
+            }
+            // المكالمة هتاخد المايك، فبنقفل المحادثة
+            handler.postDelayed({ stopSelf() }, 1500)
+        }
+    }
+
+    private fun sendWa() {
+        val phone = pPhone
+        val msg = pMsg
+        if (!Wa.enabled()) {
+            say("خاصية الإرسال التلقائي مش مفعلة. هفتحلك المحادثة وإنتي دوسي إرسال.") {
+                Wa.send(this, phone, msg) { }
+                listen()
+            }
+            return
+        }
+        val wasLocked = Wa.isLocked(this)
+        if (wasLocked) {
+            say("الموبايل مقفول. افتحه وأنا هبعت الرسالة.") {
+                Wa.promptUnlock(this)
+                waitUnlock(60) { ok ->
+                    if (ok) doSend(phone, msg, true)
+                    else reply("مفتحتش القفل. الغيت الرسالة.")
+                }
+            }
+        } else doSend(phone, msg, false)
+    }
+
+    private fun waitUnlock(secondsLeft: Int, done: (Boolean) -> Unit) {
+        if (!running) return
+        if (!Wa.isLocked(this)) {
+            Wa.clearPrompts(this)
+            handler.postDelayed({ done(true) }, 700)
+            return
+        }
+        if (secondsLeft <= 0) {
+            Wa.clearPrompts(this)
+            done(false)
+            return
+        }
+        handler.postDelayed({ waitUnlock(secondsLeft - 1, done) }, 1000)
+    }
+
+    private fun doSend(phone: String, msg: String, relock: Boolean) {
+        if (!Settings.canDrawOverlays(this)) {
+            say("محتاج صلاحية الظهور فوق التطبيقات عشان أفتح واتساب بنفسي. دلوقتي دوسي على الإشعار.") { }
+        }
+        Wa.send(this, phone, msg) { ok ->
+            if (ok) {
+                handler.postDelayed({
+                    Wa.goHome()
+                    if (relock) handler.postDelayed({ Wa.lockScreen() }, 700)
+                }, 800)
+                reply("اتبعتت.")
+            } else {
+                Wa.clearPrompts(this)
+                reply("ما قدرتش أدوس إرسال. الرسالة جاهزة في واتساب لو عايزة تبعتيها بإيدك.")
+            }
+        }
+    }
+
+    private fun saveTask(p: Parsed) {
+        val t = Task(kind = p.kind, title = p.title, at = p.at, phone = p.phone, name = p.name, msg = p.msg)
+        TaskStore.upsert(this, t)
+        Scheduler.schedule(this, t)
+        val noPhone = p.kind != "alarm" && p.phone.isEmpty()
+        reply(
+            "تمام، ${p.title}. هفكرك ${Fmt.day(p.at)} ${Fmt.spoken(p.at)}" +
+                (if (noPhone) ". بس مفيش رقم، سجّله من التطبيق." else ".")
+        )
+    }
+
+    private fun answer(q: String) {
+        LocalAnswers.tryAnswer(this, q)?.let {
+            reply(it)
+            return
+        }
+        if (Gemini.key(this).isBlank()) {
+            reply("محتاج مفتاح جوجل عشان أجاوب. ادخله من إعدادات التطبيق.")
+            return
+        }
+        Gemini.ask(this, q, history.toList()) { ok, text ->
+            if (!running) return@ask
+            if (ok) {
+                history.add("user" to q)
+                history.add("model" to text)
+                while (history.size > 12) history.removeAt(0)
+            }
+            reply(text)
+        }
+    }
+
+    override fun onDestroy() {
+        running = false
+        handler.removeCallbacksAndMessages(null)
+        try {
+            recognizer?.destroy()
+        } catch (e: Exception) {
+        }
+        speaker?.shutdown()
+        try {
+            wake?.let { if (it.isHeld) it.release() }
+        } catch (e: Exception) {
+        }
+        super.onDestroy()
+    }
+}

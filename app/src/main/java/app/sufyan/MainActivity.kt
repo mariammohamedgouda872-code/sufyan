@@ -96,8 +96,23 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.ink))
         })
         head.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(pill("الأسماء", getColor(R.color.surface), getColor(R.color.ink)) { openBook() })
         head.addView(pill("الإعدادات", getColor(R.color.surface), getColor(R.color.ink)) { openSettings() })
         root.addView(head)
+
+        val talk = pill("🎙  ابدأ المحادثة مع سفيان", getColor(R.color.accent), getColor(R.color.surface)) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requestPerms()
+            else {
+                ConversationService.start(this)
+                Toast.makeText(this, "سفيان سامعك. قول «خلاص» عشان يقفل.", Toast.LENGTH_SHORT).show()
+            }
+        }.apply {
+            textSize = 18f
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(dp(16), dp(4), dp(16), dp(8)) }
+        }
+        root.addView(talk)
 
         banner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -183,6 +198,7 @@ class MainActivity : Activity() {
         want.add(Manifest.permission.RECORD_AUDIO)
         want.add(Manifest.permission.READ_CONTACTS)
         want.add(Manifest.permission.READ_CALENDAR)
+        want.add(Manifest.permission.CALL_PHONE)
         if (Build.VERSION.SDK_INT >= 33) want.add(Manifest.permission.POST_NOTIFICATIONS)
         return want.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
     }
@@ -229,6 +245,16 @@ class MainActivity : Activity() {
                 } catch (e: Exception) {
                     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + packageName)))
                 }
+            }
+        }
+        if (!Wa.enabled()) {
+            add("عشان سفيان يدوس إرسال في واتساب بدالك: فعّل «سفيان» من إمكانية الوصول") {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }
+        if (!Settings.canDrawOverlays(this)) {
+            add("عشان يفتح واتساب بنفسه: فعّل «الظهور فوق التطبيقات» لسفيان") {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))
             }
         }
         val assistant = Settings.Secure.getString(contentResolver, "assistant") ?: ""
@@ -599,6 +625,100 @@ class MainActivity : Activity() {
 
     /* ---------- الإعدادات: مفتاح Gemini ---------- */
 
+    /** دفتر الأرقام: ضيفي اسم ورقم، وسفيان هيستخدمهم لما تقوليله "كلم" أو "ابعت". */
+    private fun openBook() {
+        val form = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(20), dp(8), dp(20), 0)
+        }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val name = EditText(this).apply { hint = "الاسم (ماما، أحمد…)" }
+        val phone = EditText(this).apply {
+            hint = "رقم الموبايل"
+            inputType = InputType.TYPE_CLASS_PHONE
+        }
+        fun draw() {
+            list.removeAllViews()
+            val all = ContactBook.all(this)
+            if (all.isEmpty()) {
+                list.addView(TextView(this).apply {
+                    text = "لسه مفيش أسماء. ضيفي من تحت، أو قولي لسفيان: «سجل رقم أحمد 01012345678»."
+                    setTextColor(getColor(R.color.muted))
+                    textSize = 14f
+                    setPadding(0, dp(6), 0, dp(10))
+                })
+            }
+            all.forEach { p ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(4), 0, dp(4))
+                }
+                row.addView(TextView(this).apply {
+                    text = p.name + "  ·  " + p.phone
+                    textSize = 16f
+                    setTextColor(getColor(R.color.ink))
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                row.addView(pill("مسح", getColor(R.color.line), getColor(R.color.ink)) {
+                    ContactBook.delete(this, p.name)
+                    draw()
+                })
+                list.addView(row)
+            }
+        }
+        draw()
+        form.addView(list)
+        form.addView(name)
+        form.addView(phone)
+        form.addView(pill("إضافة", getColor(R.color.accent), getColor(R.color.surface)) {
+            val n = name.text.toString().trim()
+            val ph = phone.text.toString().trim()
+            if (n.isEmpty() || ph.isEmpty()) {
+                Toast.makeText(this, "اكتب الاسم والرقم.", Toast.LENGTH_SHORT).show()
+            } else {
+                ContactBook.upsert(this, n, ph)
+                name.setText("")
+                phone.setText("")
+                draw()
+            }
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(10) }
+        })
+        AlertDialog.Builder(this)
+            .setTitle("الأسماء والأرقام")
+            .setView(ScrollView(this).apply { addView(form) })
+            .setPositiveButton("خلصت", null)
+            .show()
+    }
+
+    /** بيعرض الأصوات العربية، وبتسمعي كل واحد أول ما تدوسي عليه. اختاري الرجالي. */
+    private fun chooseVoice() {
+        val sp = speaker ?: return
+        val voices = sp.arabicVoices()
+        if (voices.isEmpty()) {
+            Toast.makeText(this, "مفيش أصوات عربية منزّلة. نزّل صوت عربي من إعدادات Google Text-to-speech.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = voices.mapIndexed { i, v ->
+            "صوت " + (i + 1) + (if (v.isNetworkConnectionRequired) " (أونلاين)" else "")
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("اختار الصوت الرجالي")
+            .setItems(labels) { _, i ->
+                sp.useVoice(voices[i])
+                sp.say("أنا سفيان. ده صوتي.")
+                Toast.makeText(this, "اتحفظ " + labels[i], Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("تغليظ الصوت") { _, _ ->
+                sp.setDeep(true)
+                sp.say("أنا سفيان. ده صوتي بعد التغليظ.")
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
     private fun openSettings() {
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -621,6 +741,10 @@ class MainActivity : Activity() {
         }
         form.addView(key)
         form.addView(model)
+        form.addView(pill("اختار صوت سفيان", getColor(R.color.line), getColor(R.color.ink)) { chooseVoice() }.apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(12) }
+        })
         AlertDialog.Builder(this)
             .setTitle("الإعدادات")
             .setView(ScrollView(this).apply { addView(form) })

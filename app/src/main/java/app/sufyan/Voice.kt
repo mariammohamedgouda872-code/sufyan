@@ -15,7 +15,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** نطق النص بصوت عالي (TextToSpeech). محتاج صوت عربي منزّل على الجهاز (Google Text-to-speech). */
 class Speaker(ctx: Context) : TextToSpeech.OnInitListener {
-    private val tts = TextToSpeech(ctx.applicationContext, this)
+    private val app = ctx.applicationContext
+    private val tts = TextToSpeech(app, this)
     @Volatile
     private var ready = false
     private val queue = ArrayList<Triple<String, Int, (() -> Unit)?>>()
@@ -38,6 +39,15 @@ class Speaker(ctx: Context) : TextToSpeech.OnInitListener {
                 utteranceId?.let { callbacks.remove(it)?.invoke() }
             }
         })
+        // صوت أغلظ شبه الرجالي، وممكن المستخدم يختار صوت تاني من الإعدادات
+        val prefs = app.getSharedPreferences("sufyan", Context.MODE_PRIVATE)
+        tts.setPitch(prefs.getFloat("tts_pitch", 0.8f))
+        prefs.getString("tts_voice", null)?.let { saved ->
+            try {
+                tts.voices?.firstOrNull { it.name == saved }?.let { tts.voice = it }
+            } catch (e: Exception) {
+            }
+        }
         ready = true
         synchronized(queue) {
             queue.forEach { speakNow(it.first, it.second, it.third) }
@@ -63,6 +73,27 @@ class Speaker(ctx: Context) : TextToSpeech.OnInitListener {
         val id = "u" + System.nanoTime()
         if (onDone != null) callbacks[id] = onDone
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
+    }
+
+    /** الأصوات العربية المتاحة على الجهاز. */
+    fun arabicVoices(): List<android.speech.tts.Voice> = try {
+        if (ready) (tts.voices ?: emptySet()).filter { it.locale.language == "ar" }.sortedBy { it.name } else emptyList()
+    } catch (e: Exception) {
+        emptyList()
+    }
+
+    fun useVoice(v: android.speech.tts.Voice) {
+        try {
+            tts.voice = v
+            app.getSharedPreferences("sufyan", Context.MODE_PRIVATE).edit().putString("tts_voice", v.name).apply()
+        } catch (e: Exception) {
+        }
+    }
+
+    fun setDeep(on: Boolean) {
+        val pitch = if (on) 0.8f else 1.0f
+        tts.setPitch(pitch)
+        app.getSharedPreferences("sufyan", Context.MODE_PRIVATE).edit().putFloat("tts_pitch", pitch).apply()
     }
 
     fun stop() {
