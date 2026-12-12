@@ -92,7 +92,7 @@ object Gemini {
     private fun systemPrompt(ctx: Context): String {
         val now = System.currentTimeMillis()
         val sb = StringBuilder()
-        sb.append("إنت سفيان، مساعد صوتي مصري. جاوب بالعامية المصرية وباختصار (جملتين أو تلاتة) لأن الرد هيتقرا بصوت عالي. ")
+        sb.append("إنت سفيان، مساعد صوتي مصري. جاوب بالعامية المصرية وباختصار (جملتين أو تلاتة) لأن الرد هيتقرا بصوت عالي، من غير رموز أو نقاط أو تنسيق. ")
         sb.append("لو السؤال عن يومه استخدم المعلومات اللي تحت، ولو مش متأكد قول إنك مش متأكد.\n")
         sb.append("الوقت دلوقتي: ").append(Fmt.dateLong(now)).append("، ").append(Fmt.time(now)).append("\n")
         val tasks = TaskStore.all(ctx).filter { !it.done }.sortedBy { it.at }.take(20)
@@ -116,30 +116,45 @@ object Gemini {
             try {
                 val k = key(app)
                 if (k.isBlank()) throw IllegalStateException("NO_KEY")
-                val body = JSONObject()
-                    .put(
-                        "systemInstruction",
-                        JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt(app))))
-                    )
-                    .put(
-                        "contents",
-                        JSONArray().put(
-                            JSONObject().put("role", "user")
-                                .put("parts", JSONArray().put(JSONObject().put("text", question)))
+                fun buildBody(search: Boolean): JSONObject {
+                    val body = JSONObject()
+                        .put(
+                            "systemInstruction",
+                            JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt(app))))
                         )
-                    )
-                val url = URL("https://generativelanguage.googleapis.com/v1beta/models/" + model(app) + ":generateContent")
-                val c = url.openConnection() as HttpURLConnection
-                c.requestMethod = "POST"
-                c.connectTimeout = 15000
-                c.readTimeout = 45000
-                c.doOutput = true
-                c.setRequestProperty("Content-Type", "application/json")
-                c.setRequestProperty("x-goog-api-key", k)
-                c.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                val code = c.responseCode
-                val stream = if (code in 200..299) c.inputStream else c.errorStream
-                val txt = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                        .put(
+                            "contents",
+                            JSONArray().put(
+                                JSONObject().put("role", "user")
+                                    .put("parts", JSONArray().put(JSONObject().put("text", question)))
+                            )
+                        )
+                    if (search) body.put("tools", JSONArray().put(JSONObject().put("google_search", JSONObject())))
+                    return body
+                }
+
+                fun post(search: Boolean): Pair<Int, String> {
+                    val url = URL("https://generativelanguage.googleapis.com/v1beta/models/" + model(app) + ":generateContent")
+                    val c = url.openConnection() as HttpURLConnection
+                    c.requestMethod = "POST"
+                    c.connectTimeout = 15000
+                    c.readTimeout = 45000
+                    c.doOutput = true
+                    c.setRequestProperty("Content-Type", "application/json")
+                    c.setRequestProperty("x-goog-api-key", k)
+                    c.outputStream.use { it.write(buildBody(search).toString().toByteArray(Charsets.UTF_8)) }
+                    val code = c.responseCode
+                    val stream = if (code in 200..299) c.inputStream else c.errorStream
+                    return Pair(code, stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: "")
+                }
+
+                // نجرّب مع البحث في جوجل (للجو والأخبار)، ولو اترفض نسأل من غيره
+                var (code, txt) = post(true)
+                if (code !in 200..299) {
+                    val second = post(false)
+                    code = second.first
+                    txt = second.second
+                }
                 if (code !in 200..299) {
                     val msg = try {
                         JSONObject(txt).getJSONObject("error").getString("message")
