@@ -283,6 +283,13 @@ object Parser {
         return Parsed(kind, at, timeFound, title, phone, name, msg)
     }
 
+    /** هل الجملة أمر لمهمة؟ أي حاجة غير كده بتتعامل كسؤال. */
+    fun looksLikeTask(text: String, p: Parsed): Boolean {
+        if (p.kind != "alarm") return true
+        val s = normLoose(text)
+        return Regex("(?:^|\\s)(?:فكرني|ذكرني|نبهني|صحيني|اصحيني|منبه|اضبط|ظبط|ظبطلي|حطلي)").containsMatchIn(s)
+    }
+
     /** هل الجملة سؤال (مش مهمة)؟ */
     fun looksLikeQuestion(text: String): Boolean {
         val s = normLoose(text).trim()

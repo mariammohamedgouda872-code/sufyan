@@ -389,7 +389,7 @@ class MainActivity : Activity() {
         val s = textIn.trim()
         if (s.isEmpty()) return
         val p = Parser.parse(s, { name -> Contacts.findPhone(this, name) })
-        if (!p.timeFound && p.kind == "alarm" && Parser.looksLikeQuestion(s)) {
+        if (!p.timeFound && !Parser.looksLikeTask(s, p)) {
             input.setText("")
             ask(s)
             return
@@ -398,33 +398,40 @@ class MainActivity : Activity() {
         openEditor(Task(kind = p.kind, title = p.title, at = p.at, phone = p.phone, name = p.name, msg = p.msg), true, p.timeFound)
     }
 
+    private fun showAnswer(q: String, text: String) {
+        speaker?.say(text)
+        val tv = TextView(this).apply {
+            this.text = text
+            textSize = 17f
+            setTextColor(getColor(R.color.ink))
+            setLineSpacing(0f, 1.3f)
+            setPadding(dp(22), dp(10), dp(22), dp(10))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        AlertDialog.Builder(this)
+            .setTitle(q)
+            .setView(ScrollView(this).apply { addView(tv) })
+            .setPositiveButton("تمام") { _, _ -> speaker?.stop() }
+            .show()
+    }
+
     private fun ask(q: String) {
+        LocalAnswers.tryAnswer(this, q)?.let {
+            showAnswer(q, it)
+            return
+        }
         if (Gemini.key(this).isBlank()) {
             AlertDialog.Builder(this)
                 .setTitle("محتاج مفتاح Gemini")
-                .setMessage("عشان أجاوب على أسئلتك محتاج مفتاح Gemini API من Google AI Studio. ادخله من الإعدادات.")
+                .setMessage("أقدر أجاوب لوحدي على: الساعة كام، التاريخ، وعندي إيه النهاردة أو بكرة. أي سؤال تاني محتاج مفتاح Gemini من Google AI Studio (مجاني). ادخله من الإعدادات.")
                 .setPositiveButton("الإعدادات") { _, _ -> openSettings() }
                 .setNegativeButton("إلغاء", null)
                 .show()
             return
         }
         Toast.makeText(this, "بسأل جوجل…", Toast.LENGTH_SHORT).show()
-        Gemini.ask(this, q) { ok, text ->
-            if (isFinishing) return@ask
-            if (ok) speaker?.say(text)
-            val tv = TextView(this).apply {
-                this.text = text
-                textSize = 17f
-                setTextColor(getColor(R.color.ink))
-                setLineSpacing(0f, 1.3f)
-                setPadding(dp(22), dp(10), dp(22), dp(10))
-                layoutDirection = View.LAYOUT_DIRECTION_RTL
-            }
-            AlertDialog.Builder(this)
-                .setTitle(q)
-                .setView(ScrollView(this).apply { addView(tv) })
-                .setPositiveButton("تمام") { _, _ -> speaker?.stop() }
-                .show()
+        Gemini.ask(this, q) { _, text ->
+            if (!isFinishing) showAnswer(q, text)
         }
     }
 
@@ -599,7 +606,7 @@ class MainActivity : Activity() {
             setPadding(dp(20), dp(8), dp(20), 0)
         }
         form.addView(TextView(this).apply {
-            text = "عشان تسأل سفيان أي حاجة، ادخل مفتاح Gemini API (من Google AI Studio). المفتاح بيتخزن على موبايلك بس. لما تسأل، بيتبعت لجوجل السؤال مع مهامك ومواعيد تقويمك القريبة."
+            text = "للأسئلة العامة محتاج مفتاح Gemini مجاني:\n1) دوس «افتح AI Studio» تحت وسجّل بحساب جوجل.\n2) دوس Create API key وانسخ المفتاح.\n3) الصقه هنا واحفظ.\nالمفتاح بيتخزن على موبايلك بس. لما تسأل، بيتبعت لجوجل السؤال مع مهامك ومواعيد تقويمك القريبة."
             textSize = 13f
             setTextColor(getColor(R.color.muted))
         })
@@ -617,6 +624,12 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("الإعدادات")
             .setView(ScrollView(this).apply { addView(form) })
+            .setNeutralButton("افتح AI Studio") { _, _ ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
+                } catch (e: Exception) {
+                }
+            }
             .setPositiveButton("حفظ") { _, _ ->
                 Gemini.save(this, key.text.toString(), model.text.toString())
                 Toast.makeText(this, "اتحفظ", Toast.LENGTH_SHORT).show()

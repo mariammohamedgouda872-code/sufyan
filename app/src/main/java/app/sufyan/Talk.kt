@@ -232,7 +232,7 @@ class TalkActivity : Activity() {
         }
         val p = Parser.parse(text, lookup)
         when {
-            !p.timeFound && p.kind == "alarm" && Parser.looksLikeQuestion(text) -> ask(text)
+            !p.timeFound && !Parser.looksLikeTask(text, p) -> ask(text)
             !p.timeFound -> {
                 awaiting = p
                 setStatus("الساعة كام؟")
@@ -255,6 +255,11 @@ class TalkActivity : Activity() {
     }
 
     private fun ask(q: String) {
+        LocalAnswers.tryAnswer(this, q)?.let {
+            setStatus("الرد")
+            say(it)
+            return
+        }
         if (Gemini.key(this).isBlank()) {
             setStatus("محتاج مفتاح جوجل")
             say("محتاج مفتاح Gemini عشان أجاوب. ادخله من إعدادات التطبيق.")

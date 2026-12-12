@@ -162,3 +162,45 @@ object Gemini {
         }.start()
     }
 }
+
+/** إجابات بسيطة من غير إنترنت ولا مفتاح: الوقت والتاريخ ومهام وتقويم النهاردة وبكرة. */
+object LocalAnswers {
+    private fun dayStart(offset: Int): Long {
+        val c = java.util.Calendar.getInstance()
+        c.add(java.util.Calendar.DAY_OF_YEAR, offset)
+        c.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        c.set(java.util.Calendar.MINUTE, 0)
+        c.set(java.util.Calendar.SECOND, 0)
+        c.set(java.util.Calendar.MILLISECOND, 0)
+        return c.timeInMillis
+    }
+
+    fun tryAnswer(ctx: Context, q: String): String? {
+        val s = Parser.normLoose(q)
+        val now = System.currentTimeMillis()
+        val daySay = Regex("النهارد|اليوم|بكر")
+        if (Regex("عندي|جدول|مواعيد|مهام|ورايا|هعمل|اجتماع").containsMatchIn(s) && daySay.containsMatchIn(s)) {
+            val off = if (Regex("بكر[هاي]").containsMatchIn(s)) 1 else 0
+            val from = dayStart(off)
+            val to = from + 86400000L
+            val tasks = TaskStore.all(ctx).filter { !it.done && it.at >= from && it.at < to }.sortedBy { it.at }
+            val events = CalendarReader.between(ctx, if (off == 0) now else from, to)
+            val label = if (off == 0) "النهاردة" else "بكرة"
+            val parts = ArrayList<String>()
+            tasks.forEach { parts.add(Fmt.spoken(it.at) + ": " + it.title) }
+            events.forEach { parts.add((if (it.allDay) "طول اليوم" else Fmt.spoken(it.start)) + ": " + it.title + " (تقويم)") }
+            val noCal = ctx.checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED
+            if (parts.isEmpty()) {
+                return "مفيش حاجة عندك " + label + "." + (if (noCal) " ومقدرش أشوف التقويم من غير صلاحية." else "")
+            }
+            return "عندك " + label + " " + parts.size + " حاجات. " + parts.joinToString(". ") + "."
+        }
+        if (Regex("الساعه\\s*(?:كام|دلوقتي|الان)|كام الساعه|الوقت كام").containsMatchIn(s)) {
+            return "دلوقتي " + Fmt.spoken(now) + "."
+        }
+        if (Regex("تاريخ|انهي يوم|النهارده ايه|اليوم ايه|النهارده كام").containsMatchIn(s)) {
+            return "النهاردة " + Fmt.dateLong(now) + "."
+        }
+        return null
+    }
+}
