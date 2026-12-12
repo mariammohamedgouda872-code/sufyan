@@ -127,6 +127,12 @@ class MainActivity : Activity() {
         }
         root.addView(bubble, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
             .apply { setMargins(dp(16), 0, dp(16), dp(8)) })
+        val vid = pill("🎬 فيديو متحرك من صورة", getColor(R.color.surface), getColor(R.color.ink)) {}
+        vid.setOnClickListener {
+            startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }, 7701)
+        }
+        root.addView(vid, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(dp(16), 0, dp(16), dp(8)) })
 
         banner = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -640,6 +646,35 @@ class MainActivity : Activity() {
     /* ---------- الإعدادات: مفتاح Gemini ---------- */
 
     /** دفتر الأرقام: ضيفي اسم ورقم، وسفيان هيستخدمهم لما تقوليله "كلم" أو "ابعت". */
+    @Deprecated("simple picker")
+    override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+        super.onActivityResult(req, res, data)
+        val img = data?.data
+        if (req != 7701 || res != RESULT_OK || img == null) return
+        val et = EditText(this).apply { hint = "عايزاها تتحرك إزاي؟ (اختياري)" }
+        AlertDialog.Builder(this)
+            .setTitle("فيديو من الصورة")
+            .setView(et)
+            .setPositiveButton("اعمل الفيديو") { _, _ ->
+                Toast.makeText(this, "بجهّز الفيديو… ممكن ياخد كام دقيقة.", Toast.LENGTH_LONG).show()
+                VideoGen.make(this, img, et.text.toString()) { uri, err ->
+                    runOnUiThread {
+                        if (uri == null) {
+                            AlertDialog.Builder(this).setTitle("معملش").setMessage(err).setPositiveButton("حاضر", null).show()
+                        } else {
+                            AlertDialog.Builder(this).setTitle("الفيديو جاهز")
+                                .setMessage("اتحفظ في Movies/Sufyan.")
+                                .setPositiveButton("شغّله") { _, _ ->
+                                    startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                                }.setNegativeButton("تمام", null).show()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
     private fun openBook() {
         val form = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
