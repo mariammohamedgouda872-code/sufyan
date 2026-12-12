@@ -20,6 +20,13 @@ android {
     // التوقيع للنشر: بيتقرا من متغيرات البيئة (بيستخدمها GitHub Actions)
     val keystorePath: String? = System.getenv("KEYSTORE_FILE")
     signingConfigs {
+        // مفتاح تجربة ثابت داخل المشروع عشان كل نسخة تتثبّت فوق اللي قبلها
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
         create("release") {
             if (keystorePath != null && file(keystorePath).exists()) {
                 storeFile = file(keystorePath)
