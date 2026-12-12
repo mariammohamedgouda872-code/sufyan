@@ -73,20 +73,20 @@ object CalendarReader {
  * لما بتسأل، بيتبعت مع السؤال مهامك ومواعيد تقويمك عشان الرد يبقى عارف يومك.
  */
 object Gemini {
-    const val DEFAULT_MODEL = "gemini-3.8-flash"
+    const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
     private const val PREF = "sufyan"
 
     fun key(ctx: Context): String =
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("gem_key", "") ?: ""
 
     fun model(ctx: Context): String {
-        val m = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("gem_model", DEFAULT_MODEL) ?: DEFAULT_MODEL
+        val m = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("gem_model2", DEFAULT_MODEL) ?: DEFAULT_MODEL
         return m.ifBlank { DEFAULT_MODEL }
     }
 
     fun save(ctx: Context, key: String, model: String) {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
-            .putString("gem_key", key.trim()).putString("gem_model", model.trim()).apply()
+            .putString("gem_key", key.trim()).putString("gem_model2", model.trim()).apply()
     }
 
     private fun systemPrompt(ctx: Context): String {
@@ -104,6 +104,12 @@ object Gemini {
         if (events.isEmpty()) sb.append("- مفيش أو مفيش صلاحية للتقويم\n")
         events.forEach { sb.append("- ").append(Fmt.day(it.start)).append(" ").append(Fmt.time(it.start)).append(": ").append(it.title).append("\n") }
         return sb.toString()
+    }
+
+    /** البحث في جوجل بيبطّئ الرد، فبنستخدمه بس للأسئلة اللي محتاجة معلومات حالية. */
+    private fun needsSearch(q: String): Boolean {
+        val s = Parser.normLoose(q)
+        return Regex("الجو|طقس|حراره|امطار|اخبار|خبر|سعر|اسعار|دولار|ذهب|نتيجه|مباراه|ماتش|ترند|حاليا|اخر |الان|مين رئيس|مين فاز|رمضان|عيد").containsMatchIn(s)
     }
 
     /** onDone بيتنده على الـ UI thread. لو مفيش مفتاح بيرجع ok=false والنص "NO_KEY". */
@@ -137,8 +143,8 @@ object Gemini {
                     val url = URL("https://generativelanguage.googleapis.com/v1beta/models/" + model(app) + ":generateContent")
                     val c = url.openConnection() as HttpURLConnection
                     c.requestMethod = "POST"
-                    c.connectTimeout = 15000
-                    c.readTimeout = 45000
+                    c.connectTimeout = 10000
+                    c.readTimeout = if (search) 20000 else 30000
                     c.doOutput = true
                     c.setRequestProperty("Content-Type", "application/json")
                     c.setRequestProperty("x-goog-api-key", k)
@@ -149,8 +155,16 @@ object Gemini {
                 }
 
                 // نجرّب مع البحث في جوجل (للجو والأخبار)، ولو اترفض نسأل من غيره
-                var (code, txt) = post(true)
-                if (code !in 200..299) {
+                var (code, txt) = if (needsSearch(question)) {
+                    try {
+                        post(true)
+                    } catch (e: Exception) {
+                        Pair(0, "")
+                    }
+                } else {
+                    post(false)
+                }
+                if (code !in 200..299 && needsSearch(question)) {
                     val second = post(false)
                     code = second.first
                     txt = second.second
