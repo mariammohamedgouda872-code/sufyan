@@ -41,12 +41,16 @@ class Speaker(ctx: Context) : TextToSpeech.OnInitListener {
         })
         // صوت أغلظ شبه الرجالي، وممكن المستخدم يختار صوت تاني من الإعدادات
         val prefs = app.getSharedPreferences("sufyan", Context.MODE_PRIVATE)
-        tts.setPitch(prefs.getFloat("tts_pitch", 0.8f))
-        prefs.getString("tts_voice", null)?.let { saved ->
-            try {
-                tts.voices?.firstOrNull { it.name == saved }?.let { tts.voice = it }
-            } catch (e: Exception) {
-            }
+        tts.setPitch(prefs.getFloat("tts_pitch", 0.65f))
+        try {
+            val all = tts.voices ?: emptySet()
+            val saved = prefs.getString("tts_voice", null)
+            val pick = all.firstOrNull { it.name == saved }
+                ?: all.firstOrNull {
+                    it.locale.language == "ar" && it.name.lowercase().let { n -> "male" in n && "female" !in n }
+                }
+            pick?.let { tts.voice = it }
+        } catch (e: Exception) {
         }
         ready = true
         synchronized(queue) {
@@ -91,7 +95,7 @@ class Speaker(ctx: Context) : TextToSpeech.OnInitListener {
     }
 
     fun setDeep(on: Boolean) {
-        val pitch = if (on) 0.8f else 1.0f
+        val pitch = if (on) 0.65f else 1.0f
         tts.setPitch(pitch)
         app.getSharedPreferences("sufyan", Context.MODE_PRIVATE).edit().putFloat("tts_pitch", pitch).apply()
     }
