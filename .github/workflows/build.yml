@@ -9,6 +9,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       HAS_KEYSTORE: ${{ secrets.KEYSTORE_BASE64 != '' }}
     steps:
@@ -36,6 +38,16 @@ jobs:
         with:
           name: sufyan-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish APK as a release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete apk-latest --yes --cleanup-tag || true
+          gh release create apk-latest app/build/outputs/apk/debug/app-debug.apk \
+            --title "Sufyan debug APK" \
+            --notes "نسخة تجربة. نزّل app-debug.apk وثبّته على الموبايل."
 
       - name: Decode keystore
         if: env.HAS_KEYSTORE == 'true'
