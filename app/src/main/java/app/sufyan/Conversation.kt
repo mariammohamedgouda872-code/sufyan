@@ -388,6 +388,7 @@ class ConversationService : Service() {
             reply("الغيت الروتين اليومي.")
             return
         }
+        Extras2.handle(this, raw)?.let { reply(it); return }
         if (tryOpen(raw)) return
         Life.handle(this, raw)?.let { reply(it); return }
         Extras.handle(this, raw)?.let { reply(it); return }
