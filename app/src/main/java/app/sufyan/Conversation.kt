@@ -389,6 +389,7 @@ class ConversationService : Service() {
             return
         }
         if (tryOpen(raw)) return
+        Life.handle(this, raw)?.let { reply(it); return }
         var p = Parser.parse(raw, { ContactBook.phoneFor(this, it) })
         if (p.kind != "alarm" && p.phone.isEmpty()) {
             ContactBook.findIn(this, raw)?.let { who ->

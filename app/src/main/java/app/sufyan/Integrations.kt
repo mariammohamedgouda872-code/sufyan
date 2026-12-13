@@ -99,6 +99,13 @@ object Gemini {
         sb.append("لو سؤال طبي أو قانوني أو مالي، اديها معلومة مفيدة وقول بجملة قصيرة إنك مش بديل للمختص. لو مش متأكد من حاجة قول إنك مش متأكد ومتألفش معلومة. لو الطلب مش واضح اسأل سؤال واحد قصير. ")
         sb.append("لو السؤال عن يومها استخدم المعلومات اللي تحت. ")
         sb.append("اتكلم مع مستخدمة (مؤنث).\n")
+        if (Memory.enabled(ctx)) {
+            val mem = Memory.all(ctx).takeLast(30)
+            if (mem.isNotEmpty()) {
+                sb.append("معلومات طلبت المستخدمة تفتكرها (استخدمها لما تفيد):\n")
+                mem.forEach { sb.append("- ").append(it).append("\n") }
+            }
+        }
         sb.append("الوقت دلوقتي: ").append(Fmt.dateLong(now)).append("، ").append(Fmt.time(now)).append("\n")
         val tasks = TaskStore.all(ctx).filter { !it.done }.sortedBy { it.at }.take(20)
         sb.append("مهام المستخدم:\n")
