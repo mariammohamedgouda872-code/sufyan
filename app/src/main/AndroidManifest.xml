@@ -48,6 +48,10 @@
         </activity>
 
         <activity
+            android:name=".PlannerActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".RingActivity"
             android:exported="false"
             android:excludeFromRecents="true"

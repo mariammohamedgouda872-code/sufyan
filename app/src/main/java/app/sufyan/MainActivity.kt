@@ -96,6 +96,7 @@ class MainActivity : Activity() {
             setTextColor(getColor(R.color.ink))
         })
         head.addView(titles, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(pill("التقويم", getColor(R.color.surface), getColor(R.color.ink)) { startActivity(Intent(this, PlannerActivity::class.java)) })
         head.addView(pill("الأسماء", getColor(R.color.surface), getColor(R.color.ink)) { openBook() })
         head.addView(pill("الإعدادات", getColor(R.color.surface), getColor(R.color.ink)) { openSettings() })
         root.addView(head)
