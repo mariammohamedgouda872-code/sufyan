@@ -389,6 +389,26 @@ class ConversationService : Service() {
             return
         }
         Extras2.handle(this, raw)?.let { reply(it); return }
+        Study.handle(this, raw)?.let { reply(it); return }
+        Regex("^اكتب(?:لي|ي)?\\s*رساله\\s*(.*?)\\s*(?:ل|لـ)\\s*(\\S+)(.*)$").find(Parser.normLoose(raw))?.let { cm ->
+            val nm = cm.groupValues[2]
+            val who = ContactBook.find(this, nm)
+            val phone = who?.phone ?: Contacts.findPhone(this, nm)
+            if (phone.isNullOrEmpty()) { reply("مش لاقي رقم $nm. سجّليه الأول."); return }
+            if (Gemini.key(this).isBlank()) { reply("محتاج مفتاح جوجل عشان أكتب الرسالة."); return }
+            val kind = cm.groupValues[1].ifBlank { "" }
+            val details = cm.groupValues[3].trim()
+            val prompt = "اكتب رسالة واتساب قصيرة بالعامية المصرية " + (if (kind.isNotBlank()) "من نوع $kind " else "") + "موجهة لـ ${who?.name ?: nm}. " +
+                (if (details.isNotBlank()) "التفاصيل: $details. " else "") + "اكتب نص الرسالة فقط من غير أي شرح أو علامات تنصيص."
+            Gemini.ask(this, prompt) { ok, text ->
+                if (!running) return@ask
+                if (!ok) { reply(text); return@ask }
+                pKind = "wa"; pName = who?.name ?: nm; pPhone = phone; pMsg = text.trim().trim('"', '«', '»')
+                mode = Mode.CONFIRM_WA
+                reply("كتبت: " + pMsg + ". أبعتها؟")
+            }
+            return
+        }
         if (tryOpen(raw)) return
         Life.handle(this, raw)?.let { reply(it); return }
         Extras.handle(this, raw)?.let { reply(it); return }
