@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#0E1514</color>
+    <color name="surface">#18231F</color>
+    <color name="ink">#E8F1EF</color>
+    <color name="muted">#9AADAA</color>
+    <color name="line">#2B3B38</color>
+    <color name="accent">#1E9A93</color>
+    <color name="call">#5B8DE0</color>
+    <color name="wa">#2FB36E</color>
+    <color name="alarm">#E08A3C</color>
+    <color name="danger">#E5584B</color>
+</resources>

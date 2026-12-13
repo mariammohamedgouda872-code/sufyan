@@ -390,6 +390,18 @@ class ConversationService : Service() {
         }
         if (tryOpen(raw)) return
         Life.handle(this, raw)?.let { reply(it); return }
+        Extras.handle(this, raw)?.let { reply(it); return }
+        Regex("(?:اطلب|اتصل ب|رن علي|كلم)\\s*(?:ال)?(?:اسعاف|الاسعاف|شرطه|الشرطه|مطافي|المطافي)").find(Parser.normLoose(raw))?.let {
+            val t = it.value
+            pKind = "call"; pMsg = ""
+            when {
+                t.contains("اسعاف") -> { pName = "الإسعاف"; pPhone = "123" }
+                t.contains("شرط") -> { pName = "الشرطة"; pPhone = "122" }
+                else -> { pName = "المطافي"; pPhone = "180" }
+            }
+            placeCall()
+            return
+        }
         var p = Parser.parse(raw, { ContactBook.phoneFor(this, it) })
         if (p.kind != "alarm" && p.phone.isEmpty()) {
             ContactBook.findIn(this, raw)?.let { who ->
@@ -457,6 +469,7 @@ class ConversationService : Service() {
             return
         }
         val number = pPhone.replace(Regex("[^\\d+]"), "")
+        OpLog.add(this, "اتصلت بـ $who")
         say("بكلم $who.") {
             try {
                 getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), Bundle())
@@ -510,6 +523,7 @@ class ConversationService : Service() {
         }
         Wa.send(this, phone, msg) { ok ->
             if (ok) {
+                OpLog.add(this, "بعت واتساب لـ " + (if (pName.isNotEmpty()) pName else phone))
                 handler.postDelayed({
                     Wa.goHome()
                     if (relock) handler.postDelayed({ Wa.lockScreen() }, 700)
@@ -526,6 +540,7 @@ class ConversationService : Service() {
         val t = Task(kind = p.kind, title = p.title, at = p.at, phone = p.phone, name = p.name, msg = p.msg)
         TaskStore.upsert(this, t)
         Scheduler.schedule(this, t)
+        OpLog.add(this, "ضفت مهمة: " + p.title)
         val noPhone = p.kind != "alarm" && p.phone.isEmpty()
         reply(
             "تمام، ${p.title}. هفكرك ${Fmt.day(p.at)} ${Fmt.spoken(p.at)}" +
