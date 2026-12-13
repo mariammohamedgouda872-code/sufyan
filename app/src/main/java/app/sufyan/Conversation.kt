@@ -148,6 +148,19 @@ class ConversationService : Service() {
         handler.postDelayed({ fire() }, 6000L + text.length * 110L)
     }
 
+    private var wd: Runnable? = null
+
+    private fun clearWd() {
+        wd?.let { handler.removeCallbacks(it) }
+        wd = null
+    }
+
+    private fun dropRecognizer() {
+        clearWd()
+        try { recognizer?.destroy() } catch (e: Exception) {}
+        recognizer = null
+    }
+
     private fun listen() {
         if (!running) return
         if (System.currentTimeMillis() - lastHeard > IDLE_MS) {
@@ -155,42 +168,55 @@ class ConversationService : Service() {
             return
         }
         try {
-            recognizer?.destroy()
-            val r = createRecognizer(this)
-            r.setRecognitionListener(object : SimpleListener() {
-                override fun onResults(results: Bundle?) {
-                    val t = results.allResults().firstOrNull()
-                    if (t.isNullOrBlank()) {
-                        handler.postDelayed({ listen() }, 300)
-                        return
-                    }
-                    errors = 0
-                    handle(t)
-                }
-
-                override fun onError(error: Int) {
-                    when (error) {
-                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
-                            errors = 0
-                            handler.postDelayed({ listen() }, 300)
+            // بنستخدم نفس المتعرّف كل مرة (أخف بكتير من إنشاء واحد جديد)، ونعمل واحد جديد بس لو حصل تعليق
+            val r = recognizer ?: createRecognizer(this).also { nr ->
+                nr.setRecognitionListener(object : SimpleListener() {
+                    override fun onResults(results: Bundle?) {
+                        clearWd()
+                        val t = results.allResults().firstOrNull()
+                        if (t.isNullOrBlank()) {
+                            handler.postDelayed({ listen() }, 150)
+                            return
                         }
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> stopSelf()
-                        else -> {
-                            errors++
-                            if (errors >= 8) {
-                                say("الصوت مش شغال دلوقتي. هقفل المحادثة.") { stopSelf() }
-                            } else {
-                                handler.postDelayed({ listen() }, if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1000 else 1500)
+                        errors = 0
+                        handle(t)
+                    }
+
+                    override fun onError(error: Int) {
+                        clearWd()
+                        when (error) {
+                            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> {
+                                errors = 0
+                                handler.postDelayed({ listen() }, 150)
+                            }
+                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> stopSelf()
+                            else -> {
+                                errors++
+                                dropRecognizer()
+                                if (errors >= 8) {
+                                    say("الصوت مش شغال دلوقتي. هقفل المحادثة.") { stopSelf() }
+                                } else {
+                                    handler.postDelayed({ listen() }, if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1000 else 1200)
+                                }
                             }
                         }
                     }
-                }
-            })
-            recognizer = r
+                })
+                recognizer = nr
+            }
+            // لو المتعرّف سكت ومرجعش ولا نتيجة ولا خطأ، نعيد تشغيله بدل ما نعلق
+            val w = Runnable {
+                wd = null
+                dropRecognizer()
+                if (running) listen()
+            }
+            wd = w
+            handler.postDelayed(w, 15000)
             r.startListening(recognizerIntent())
         } catch (e: Exception) {
             errors++
-            if (errors >= 8) stopSelf() else handler.postDelayed({ listen() }, 2000)
+            dropRecognizer()
+            if (errors >= 8) stopSelf() else handler.postDelayed({ listen() }, 1500)
         }
     }
 
