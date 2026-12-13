@@ -167,7 +167,7 @@ object Gemini {
                     val c = url.openConnection() as HttpURLConnection
                     c.requestMethod = "POST"
                     c.connectTimeout = 10000
-                    c.readTimeout = if (search) 20000 else 30000
+                    c.readTimeout = if (search) 20000 else if (mdl == FALLBACK_MODEL) 30000 else 22000
                     c.doOutput = true
                     c.setRequestProperty("Content-Type", "application/json")
                     c.setRequestProperty("x-goog-api-key", k)
@@ -178,14 +178,18 @@ object Gemini {
                 }
 
                 // نجرّب مع البحث في جوجل (للجو والأخبار)، ولو اترفض نسأل من غيره
-                var (code, txt) = if (needsSearch(question)) {
-                    try {
-                        post(true)
-                    } catch (e: Exception) {
-                        Pair(0, "")
+                var (code, txt) = try {
+                    if (needsSearch(question)) {
+                        try {
+                            post(true)
+                        } catch (e: Exception) {
+                            Pair(0, "")
+                        }
+                    } else {
+                        post(false)
                     }
-                } else {
-                    post(false)
+                } catch (e: Exception) {
+                    Pair(-1, e.javaClass.simpleName)
                 }
                 if (code !in 200..299 && needsSearch(question)) {
                     val second = post(false)
@@ -198,6 +202,7 @@ object Gemini {
                         val third = post(false, FALLBACK_MODEL)
                         if (third.first in 200..299) { code = third.first; txt = third.second }
                     } catch (e: Exception) {
+                        if (code == -1) txt = e.javaClass.simpleName
                     }
                 }
                 if (code !in 200..299) {
@@ -223,8 +228,11 @@ object Gemini {
                     m.startsWith("HTTP 403") || m.startsWith("HTTP 401") || m.contains("API key", true) -> "مفتاح جوجل مش شغال أو مش مسموح له. اعملي مفتاح جديد من الإعدادات."
                     m.startsWith("HTTP 400") -> "جوجل رفض الطلب. تأكدي من المفتاح في الإعدادات."
                     m.startsWith("HTTP 404") -> "الموديل ده مش متاح لمفتاحك. غيّريه من الإعدادات."
+                    m.startsWith("HTTP -1") && (m.contains("UnknownHost") || m.contains("ConnectException")) -> "مفيش نت دلوقتي. اتأكدي من الاتصال."
+                    m.startsWith("HTTP -1") -> "جوجل اتأخر في الرد. جرّبي تاني، أو غيّري الموديل لخفيف من الإعدادات."
                     m.startsWith("HTTP 5") -> "خدمة جوجل مشغولة دلوقتي. جرّبي تاني."
-                    e is java.net.UnknownHostException || e is java.net.SocketTimeoutException || e is java.net.ConnectException -> "مفيش نت قوي دلوقتي. جرّبي تاني."
+                    e is java.net.UnknownHostException || e is java.net.ConnectException -> "مفيش نت دلوقتي. اتأكدي من الاتصال."
+                    e is java.net.SocketTimeoutException -> "جوجل اتأخر في الرد. جرّبي تاني."
                     else -> "حصلت مشكلة: " + m.take(120)
                 }
             }
