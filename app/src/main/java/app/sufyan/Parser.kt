@@ -18,7 +18,7 @@ object Parser {
     private const val L1 = "(?![\\u0600-\\u06FF])"
     private const val AR = "\\u0600-\\u06FF"
 
-    private val R_PHONE = Regex("\\+?\\d{8,}|\\+?\\d{3,4}[\\s-]\\d{3,4}[\\s-]\\d{3,4}")
+    private val R_PHONE = Regex("\\+?\\d(?:[\\s-]?\\d){7,}")
     private val R_REL1 = Regex("بعد\\s+(\\d+)\\s*(ساعه|ساعات|دقيقه|دقايق|دقائق)")
     private val R_REL2 = Regex("بعد\\s+(نص ساعه|نصف ساعه|ربع ساعه|ثلث ساعه|ساعه\\s*و\\s*نص|ساعتين|ساعه|دقيقتين|دقيقه)${L1}")
     private val R_DAY2 = Regex("${L0}بعد\\s+بكر[هاي]${L1}")
