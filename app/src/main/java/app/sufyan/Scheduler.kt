@@ -36,6 +36,7 @@ object Scheduler {
     }
 
     fun rescheduleAll(ctx: Context) {
+        try { Routine.ensure(ctx) } catch (e: Exception) {}
         TaskStore.all(ctx).filter { !it.done && !it.fired }.forEach { schedule(ctx, it) }
     }
 }

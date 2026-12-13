@@ -64,6 +64,10 @@ class PlannerActivity : Activity() {
             background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(getColor(R.color.accent)) }
             setOnClickListener { addTask() }
         })
+        root.addView(Button(this).apply {
+            text = "🕌 روتين الأذكار والقرآن"
+            setOnClickListener { routineDialog() }
+        })
         setContentView(root)
         refresh()
     }
@@ -116,6 +120,25 @@ class PlannerActivity : Activity() {
         text = t
         textSize = 13f
         setOnClickListener { f() }
+    }
+
+    private fun routineDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("روتين الأذكار والقرآن")
+            .setMessage("هنحط كل يوم: أذكار الصباح، ورد القرآن، أذكار المساء، أذكار النوم. اختاري ساعة صحيانك وبعدها ساعة نومك.")
+            .setPositiveButton("ابدأ") { _, _ ->
+                TimePickerDialog(this, { _, h, m ->
+                    val w = h * 60 + m
+                    TimePickerDialog(this, { _, h2, m2 ->
+                        Routine.apply(this, w, h2 * 60 + m2)
+                        refresh()
+                        android.widget.Toast.makeText(this, "اتظبط الروتين لـ 14 يوم وبيتجدد لوحده.", android.widget.Toast.LENGTH_LONG).show()
+                    }, Routine.sleep(this) / 60, Routine.sleep(this) % 60, false).apply { setTitle("بتنامي الساعة كام؟") }.show()
+                }, Routine.wake(this) / 60, Routine.wake(this) % 60, false).apply { setTitle("بتصحي الساعة كام؟") }.show()
+            }
+            .setNeutralButton("ألغي الروتين") { _, _ -> Routine.clear(this); refresh() }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     private fun addTask() {

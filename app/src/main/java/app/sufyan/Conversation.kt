@@ -1,5 +1,6 @@
 package app.sufyan
 
+import java.util.Calendar
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -51,7 +52,7 @@ class ConversationService : Service() {
         }
     }
 
-    private enum class Mode { NORMAL, CONFIRM_WA, ASK_MSG, ASK_NUMBER, ASK_WHO, ASK_TIME }
+    private enum class Mode { NORMAL, CONFIRM_WA, ASK_MSG, ASK_NUMBER, ASK_WHO, ASK_TIME, ASK_WAKE, ASK_SLEEP }
 
     private val handler = Handler(Looper.getMainLooper())
     private var speaker: Speaker? = null
@@ -242,6 +243,7 @@ class ConversationService : Service() {
 
     private var awakeUntil = 0L
     private var numTries = 0
+    private var wakeMin = 6 * 60
     private val nameRe = Regex("(?:يا\\s+)?(?:سفيان|سفين|سوفيان|سفيآن|sufyan|sufian|sofian)", RegexOption.IGNORE_CASE)
 
     private fun handle(input: String) {
@@ -326,6 +328,26 @@ class ConversationService : Service() {
                 else reply("مفهمتش الميعاد. قول المهمة تاني مع الساعة.")
                 return
             }
+            Mode.ASK_WAKE -> {
+                if (Parser.isNo(raw) || Parser.isStop(raw)) { mode = Mode.NORMAL; reply("تمام، الغيت."); return }
+                val m = timeOfDay(raw)
+                if (m == null) { reply("ما فهمتش. قوليلي الساعة كام بتصحي، زي: ست الصبح.") } else {
+                    wakeMin = m
+                    mode = Mode.ASK_SLEEP
+                    reply("وبتنامي الساعة كام؟")
+                }
+                return
+            }
+            Mode.ASK_SLEEP -> {
+                if (Parser.isNo(raw) || Parser.isStop(raw)) { mode = Mode.NORMAL; reply("تمام، الغيت."); return }
+                val m = timeOfDay(raw)
+                if (m == null) { reply("ما فهمتش. قوليلي الساعة كام بتنامي، زي: إحدى عشر بالليل.") } else {
+                    mode = Mode.NORMAL
+                    Routine.apply(this, wakeMin, m)
+                    reply("تمام، نظمت يومك. " + Routine.summary(this) + ". وهتتكرر كل يوم من غير ما تعمليها تاني.")
+                }
+                return
+            }
             Mode.NORMAL -> {}
         }
 
@@ -353,6 +375,17 @@ class ConversationService : Service() {
         }
         if (Regex("(?:اقرا|اقري|اقرى|اسمعني|سمعني|قولي).{0,12}(?:رساله|رسايل|رسائل|مسج|الواتس|ميسج)|مين.{0,12}(?:بعتلي|بعت لي|بعت)|الرساله دي من مين|وصلني ايه").containsMatchIn(Parser.normLoose(raw))) {
             readInbox()
+            return
+        }
+        val nr = Parser.normLoose(raw)
+        if (Regex("يومي\\s*(?:ملخبط|ملغبط|مبهدل|زحمه|مش منظم)|نظم(?:لي|ي)?\\s*(?:ال)?يوم|رتب(?:لي)?\\s*(?:ال)?يوم|اظبط(?:لي)?\\s*(?:ال)?يوم|روتين\\s*يومي").containsMatchIn(nr)) {
+            mode = Mode.ASK_WAKE
+            reply("حاضر، هنظم يومك بأذكار الصباح والمساء والقرآن. بتصحي الساعة كام؟")
+            return
+        }
+        if (Regex("(?:الغي|الغى|شيل|وقف).{0,6}(?:الروتين|الاذكار|الورد)").containsMatchIn(nr)) {
+            Routine.clear(this)
+            reply("الغيت الروتين اليومي.")
             return
         }
         if (tryOpen(raw)) return
@@ -568,6 +601,14 @@ class ConversationService : Service() {
             }
         }
         return true
+    }
+
+    /** بيطلّع الساعة (بالدقايق من أول اليوم) من جملة زي «ستة الصبح». */
+    private fun timeOfDay(raw: String): Int? {
+        val p = Parser.parse(raw, { null }, System.currentTimeMillis())
+        if (!p.timeFound) return null
+        val c = Calendar.getInstance().apply { timeInMillis = p.at }
+        return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
     }
 
     private fun readInbox() {
