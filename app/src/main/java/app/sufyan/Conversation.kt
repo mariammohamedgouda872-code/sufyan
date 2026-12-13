@@ -355,6 +355,7 @@ class ConversationService : Service() {
             readInbox()
             return
         }
+        if (tryOpen(raw)) return
         var p = Parser.parse(raw, { ContactBook.phoneFor(this, it) })
         if (p.kind != "alarm" && p.phone.isEmpty()) {
             ContactBook.findIn(this, raw)?.let { who ->
@@ -511,6 +512,62 @@ class ConversationService : Service() {
             return
         }
         askGemini(q)
+    }
+
+    private val APP_ALIAS = mapOf(
+        "واتساب" to "whatsapp", "واتس" to "whatsapp", "يوتيوب" to "youtube", "كروم" to "chrome", "كاميرا" to "camera",
+        "فيسبوك" to "facebook", "انستجرام" to "instagram", "انستا" to "instagram", "تليجرام" to "telegram",
+        "جيميل" to "gmail", "خرائط" to "maps", "الخرائط" to "maps", "اعدادات" to "settings", "الاعدادات" to "settings",
+        "صور" to "photos", "الصور" to "photos", "تيك توك" to "tiktok", "سناب" to "snapchat", "الحاسبه" to "calculator",
+        "اله حاسبه" to "calculator", "الساعه" to "clock", "التقويم" to "calendar", "موسيقي" to "music", "سبوتيفاي" to "spotify"
+    )
+
+    private fun afterUnlock(act: () -> Unit) {
+        if (Wa.isLocked(this)) {
+            say("الموبايل مقفول. افتحه وأنا هفتح.") {
+                Wa.promptUnlock(this)
+                waitUnlock(60) { ok -> if (ok) { act(); listen() } else reply("مفتحتش القفل. الغيت.") }
+            }
+        } else {
+            act()
+            listen()
+        }
+    }
+
+    /** «افتح شات أحمد» / «افتح يوتيوب». بيرجع true لو الجملة كانت أمر فتح. */
+    private fun tryOpen(raw: String): Boolean {
+        val s = Parser.normLoose(raw).trim()
+        val m = Regex("^(?:لو سمحت\\s+)?افتح(?:لي|ي)?\\s+(.+)$").find(s) ?: return false
+        val target = m.groupValues[1].trim()
+        val chat = Regex("^(?:ال)?(?:شات|محادثه|محادثة|دردشه|واتس(?:اب)?)\\s*(?:مع|بتاع|بتاعه|ل|لـ)?\\s*(.*)$").find(target)
+        if (chat != null && (chat.groupValues[1].isNotBlank())) {
+            val nm = chat.groupValues[1].trim()
+            val who = ContactBook.find(this, nm) ?: ContactBook.findIn(this, nm)
+            val phone = who?.phone ?: Contacts.findPhone(this, nm)
+            if (phone.isNullOrEmpty()) {
+                reply("مش لاقي رقم $nm. سجّليه الأول وقولي «سجل رقم $nm» ومعاه الرقم.")
+            } else {
+                say("بفتح محادثة ${who?.name ?: nm}.") { afterUnlock { Wa.openChat(this, phone) } }
+            }
+            return true
+        }
+        val key = APP_ALIAS[target] ?: target
+        val pm = packageManager
+        val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        val hit = apps.firstOrNull { it.loadLabel(pm).toString().let { l -> l.equals(key, true) } }
+            ?: apps.firstOrNull { it.loadLabel(pm).toString().lowercase().contains(key.lowercase()) || Parser.normLoose(it.loadLabel(pm).toString()).contains(key) }
+        if (hit == null) {
+            reply("مش لاقي تطبيق اسمه $target.")
+            return true
+        }
+        val launch = pm.getLaunchIntentForPackage(hit.activityInfo.packageName)
+        if (launch == null) { reply("مقدرتش أفتحه."); return true }
+        say("بفتح " + hit.loadLabel(pm) + ".") {
+            afterUnlock {
+                try { startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
+            }
+        }
+        return true
     }
 
     private fun readInbox() {

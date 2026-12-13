@@ -105,6 +105,14 @@ object Wa {
         return i
     }
 
+    /** بيفتح محادثة واتساب من غير ما يبعت حاجة. */
+    fun openChat(ctx: Context, phone: String) {
+        val i = chatIntent(ctx, phone, "")
+        if (Settings.canDrawOverlays(ctx)) {
+            try { ctx.startActivity(i) } catch (e: Exception) { notifyOpen(ctx, i) }
+        } else notifyOpen(ctx, i)
+    }
+
     private val poll = object : Runnable {
         override fun run() {
             if (!armed) return
