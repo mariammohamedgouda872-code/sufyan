@@ -78,7 +78,7 @@ object Gemini {
     private const val PREF = "sufyan"
 
     fun key(ctx: Context): String =
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("gem_key", "") ?: ""
+        Vault.dec(ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("gem_key", "") ?: "")
 
     fun model(ctx: Context): String {
         val m = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("gem_model3", DEFAULT_MODEL) ?: DEFAULT_MODEL
@@ -87,7 +87,7 @@ object Gemini {
 
     fun save(ctx: Context, key: String, model: String) {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
-            .putString("gem_key", key.trim()).putString("gem_model3", model.trim()).apply()
+            .putString("gem_key", Vault.enc(key.trim())).putString("gem_model3", model.trim()).apply()
     }
 
     private fun systemPrompt(ctx: Context): String {

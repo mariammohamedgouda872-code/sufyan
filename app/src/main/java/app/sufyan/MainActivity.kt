@@ -70,6 +70,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
         speaker = Speaker(this)
 
         val root = LinearLayout(this).apply {
@@ -179,6 +180,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (AppLock.needsUnlock(this)) AppLock.prompt(this, findViewById(android.R.id.content)) { }
         updateBanner()
         ui.removeCallbacks(tickRun)
         ui.post(tickRun)
@@ -187,6 +189,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        AppLock.onLeave()
         ui.removeCallbacks(tickRun)
         super.onPause()
     }
@@ -756,6 +759,10 @@ class MainActivity : Activity() {
         }
         form.addView(key)
         form.addView(model)
+        form.addView(pill("الرقم السري للتطبيق", getColor(R.color.line), getColor(R.color.ink)) { AppLock.editDialog(this) }.apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(12) }
+        })
         form.addView(pill("اختار صوت سفيان", getColor(R.color.line), getColor(R.color.ink)) { chooseVoice() }.apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = dp(12) }

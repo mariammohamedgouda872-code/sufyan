@@ -102,7 +102,7 @@ class ConversationService : Service() {
                 .setStyle(Notification.BigTextStyle().bigText(text))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .addAction(Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_media_pause), "إيقاف", stop).build())
                 .build()
             getSystemService(NotificationManager::class.java).notify(NID, n)

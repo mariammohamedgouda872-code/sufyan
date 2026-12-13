@@ -13,7 +13,7 @@ object ContactBook {
 
     @Synchronized
     fun all(ctx: Context): List<Person> {
-        val s = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]"
+        val s = (ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]").let { Vault.dec(it).ifEmpty { "[]" } }
         val out = ArrayList<Person>()
         try {
             val a = JSONArray(s)
@@ -29,7 +29,7 @@ object ContactBook {
     private fun write(ctx: Context, list: List<Person>) {
         val a = JSONArray()
         list.forEach { a.put(JSONObject().put("name", it.name).put("phone", it.phone)) }
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, a.toString()).apply()
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, Vault.enc(a.toString())).apply()
     }
 
     private fun key(s: String): String = Parser.normLoose(s).trim().replace(Regex("\\s+"), " ")

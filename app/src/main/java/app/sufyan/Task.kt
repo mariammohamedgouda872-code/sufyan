@@ -38,7 +38,7 @@ object TaskStore {
 
     @Synchronized
     fun all(ctx: Context): List<Task> {
-        val s = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]"
+        val s = Vault.dec(ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]").ifEmpty { "[]" }
         val out = ArrayList<Task>()
         try {
             val a = JSONArray(s)
@@ -52,7 +52,7 @@ object TaskStore {
     private fun write(ctx: Context, list: List<Task>) {
         val a = JSONArray()
         list.forEach { a.put(it.toJson()) }
-        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, a.toString()).apply()
+        ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putString(KEY, Vault.enc(a.toString())).apply()
     }
 
     fun find(ctx: Context, id: String): Task? = all(ctx).firstOrNull { it.id == id }
