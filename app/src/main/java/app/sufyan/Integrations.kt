@@ -216,7 +216,17 @@ object Gemini {
                 ok = out.isNotEmpty()
                 if (!ok) out = "ما جاليش رد."
             } catch (e: Exception) {
-                out = if (e.message == "NO_KEY") "NO_KEY" else "حصلت مشكلة: " + (e.message ?: "")
+                val m = e.message ?: ""
+                out = when {
+                    m == "NO_KEY" -> "NO_KEY"
+                    m.startsWith("HTTP 429") -> "وصلتي للحد المسموح من جوجل دلوقتي. جرّبي بعد دقيقة، أو غيّري المفتاح."
+                    m.startsWith("HTTP 403") || m.startsWith("HTTP 401") || m.contains("API key", true) -> "مفتاح جوجل مش شغال أو مش مسموح له. اعملي مفتاح جديد من الإعدادات."
+                    m.startsWith("HTTP 400") -> "جوجل رفض الطلب. تأكدي من المفتاح في الإعدادات."
+                    m.startsWith("HTTP 404") -> "الموديل ده مش متاح لمفتاحك. غيّريه من الإعدادات."
+                    m.startsWith("HTTP 5") -> "خدمة جوجل مشغولة دلوقتي. جرّبي تاني."
+                    e is java.net.UnknownHostException || e is java.net.SocketTimeoutException || e is java.net.ConnectException -> "مفيش نت قوي دلوقتي. جرّبي تاني."
+                    else -> "حصلت مشكلة: " + m.take(120)
+                }
             }
             main.post { onDone(ok, out) }
         }.start()
@@ -258,6 +268,11 @@ object LocalAnswers {
         if (!Regex("ضهر|ظهر|عصر|مغرب|فجر|عشاء|اذان|صلاه|ميعاد|موعد").containsMatchIn(s) &&
             Regex("الساعه\\s*(?:كام|دلوقتي|الان)|كام الساعه|الوقت كام").containsMatchIn(s)) {
             return "دلوقتي " + Fmt.spoken(now) + "."
+        }
+        if (Regex("(?:مميزاتك|ايه مميزاتك|بتعمل ايه|تقدر تعمل ايه|ايه اللي تقدر|ايه اللي بتعمله|عايز ايه منك|اوامرك|ازاي استخدمك)").containsMatchIn(s)) {
+            return "أنا سفيان. أقدر أرن على الناس وأبعتلهم واتساب، وأفتح محادثات وتطبيقات، وأقراكي الرسايل اللي بتوصلك، " +
+                "وأظبطلك المنبهات والتذكيرات، وأنظّم يومك بأذكار الصباح والمساء والقرآن، وأتابع عاداتك ومصروفاتك، " +
+                "وأجهّزلك خطة مذاكرة، وأجاوب على أسئلتك وأبحث في جوجل، وأقولك الطقس وجدول يومك. قولي «سفيان» الأول وبعدين اطلبي."
         }
         if (Regex("تاريخ|انهي يوم|النهارده ايه|اليوم ايه|النهارده كام").containsMatchIn(s)) {
             return "النهاردة " + Fmt.dateLong(now) + "."
