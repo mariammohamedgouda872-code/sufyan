@@ -115,6 +115,20 @@ class MainActivity : Activity() {
                 .apply { setMargins(dp(16), dp(4), dp(16), dp(8)) }
         }
         root.addView(talk)
+        val faith = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16), 0, dp(16), dp(8))
+        }
+        fun openUrl(u: String) {
+            try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u))) }
+            catch (e: Exception) { Toast.makeText(this, "مقدرتش أفتح الرابط.", Toast.LENGTH_SHORT).show() }
+        }
+        faith.addView(pill("📖 القرآن الكريم", getColor(R.color.surface), getColor(R.color.ink)) { openUrl("https://quran.com/ar") },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) })
+        faith.addView(pill("🤲 الأذكار", getColor(R.color.surface), getColor(R.color.ink)) { openUrl("https://www.hisnmuslim.com/") },
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(faith)
 
         val bubble = pill(if (BubbleService.enabled(this)) "🎙 فقاعة المايك: شغالة (اضغطي للإيقاف)" else "🎙 شغّلي فقاعة المايك فوق التطبيقات",
             getColor(R.color.surface), getColor(R.color.ink)) {}
