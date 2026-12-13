@@ -88,6 +88,28 @@ class ConversationService : Service() {
         return START_NOT_STICKY
     }
 
+    /** بيكتب في الإشعار آخر حاجة سمعها وفهمها، عشان نعرف نصلّح لو حصل لخبطة. */
+    private fun note(text: String) {
+        try {
+            val stop = PendingIntent.getBroadcast(
+                this, 31, Intent(this, ActionReceiver::class.java).setAction(ACT_STOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            val n = Notification.Builder(this, CH)
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setContentTitle("سفيان سامعك")
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .addAction(Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_media_pause), "إيقاف", stop).build())
+                .build()
+            getSystemService(NotificationManager::class.java).notify(NID, n)
+        } catch (e: Exception) {
+        }
+    }
+
     private fun startAsForeground() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "المحادثة مع سفيان", NotificationManager.IMPORTANCE_LOW))
@@ -181,12 +203,14 @@ class ConversationService : Service() {
 
     private fun handle(input: String) {
         var raw = input
+        note("سمعت: " + input)
         if (mode == Mode.NORMAL) {
             val now = System.currentTimeMillis()
             val loose = Parser.normLoose(input)
             val called = nameRe.containsMatchIn(loose)
             if (!called && now > awakeUntil) {
                 // مش بيتكلم غير لما تنادي عليه
+                note("سمعت: «" + input + "» وتجاهلته لأنك ما قلتيش «سفيان».")
                 handler.postDelayed({ listen() }, 200)
                 return
             }
@@ -276,6 +300,7 @@ class ConversationService : Service() {
             }
         }
         val reminder = p.timeFound || Parser.hasReminderWord(raw)
+        note("سمعت: «" + raw + "» ← نوع: " + p.kind + "، اسم: " + p.name + "، رقم: " + (if (p.phone.isEmpty()) "مش لاقي" else "لاقي"))
         when {
             p.kind == "call" && !reminder -> {
                 pKind = "call"; pName = p.name; pPhone = p.phone; pMsg = ""
