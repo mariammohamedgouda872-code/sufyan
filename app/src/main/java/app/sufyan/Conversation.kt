@@ -135,6 +135,7 @@ class ConversationService : Service() {
     /* ---------- كلام وسمع ---------- */
 
     private fun say(text: String, then: (() -> Unit)? = null) {
+        muteBeeps(false)
         val token = ++sayToken
         var fired = false
         val fire = {
@@ -149,6 +150,20 @@ class ConversationService : Service() {
     }
 
     private var wd: Runnable? = null
+    private var muted = false
+
+    /** بنكتم صوت «بيب» بتاع بدء التسجيل وإحنا بنسمع، ونرجّعه قبل ما سفيان يتكلم. */
+    private fun muteBeeps(on: Boolean) {
+        if (muted == on) return
+        val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        val dir = if (on) android.media.AudioManager.ADJUST_MUTE else android.media.AudioManager.ADJUST_UNMUTE
+        val streams = mutableListOf(android.media.AudioManager.STREAM_NOTIFICATION, android.media.AudioManager.STREAM_SYSTEM)
+        if (!am.isMusicActive || !on) streams.add(android.media.AudioManager.STREAM_MUSIC)
+        for (st in streams) {
+            try { am.adjustStreamVolume(st, dir, 0) } catch (e: Exception) {}
+        }
+        muted = on
+    }
 
     private fun clearWd() {
         wd?.let { handler.removeCallbacks(it) }
@@ -212,6 +227,7 @@ class ConversationService : Service() {
             }
             wd = w
             handler.postDelayed(w, 15000)
+            muteBeeps(true)
             r.startListening(recognizerIntent())
         } catch (e: Exception) {
             errors++
@@ -494,6 +510,7 @@ class ConversationService : Service() {
         }
         speaker?.shutdown()
         try {
+            muteBeeps(false)
             wake?.let { if (it.isHeld) it.release() }
         } catch (e: Exception) {
         }
