@@ -423,7 +423,7 @@ class ConversationService : Service() {
             if (ok) {
                 history.add("user" to q)
                 history.add("model" to text)
-                while (history.size > 12) history.removeAt(0)
+                while (history.size > 24) history.removeAt(0)
             }
             reply(text)
         }
