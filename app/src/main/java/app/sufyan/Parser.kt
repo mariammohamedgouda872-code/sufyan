@@ -299,7 +299,23 @@ object Parser {
     )
 
     /** "سجل رقم أحمد 01012345678" بيرجع (أحمد، 01012345678). */
-    fun parseContact(text: String): Pair<String, String>? {
+    private val NUM_WORDS = mapOf(
+        "صفر" to "0", "زيرو" to "0", "واحد" to "1", "واحده" to "1", "اتنين" to "2", "اثنين" to "2", "تنين" to "2",
+        "تلاته" to "3", "ثلاثه" to "3", "تلات" to "3", "اربعه" to "4", "اربع" to "4", "خمسه" to "5", "خمس" to "5",
+        "سته" to "6", "ست" to "6", "سبعه" to "7", "سبع" to "7", "تمانيه" to "8", "ثمانيه" to "8", "تمان" to "8",
+        "تسعه" to "9", "تسع" to "9"
+    )
+
+    /** لو الموبايل كتب الرقم كلمات («صفر واحد صفر…») بنحوّلها أرقام. */
+    fun spokenDigits(text: String): String {
+        val toks = text.split(Regex("\\s+"))
+        val cnt = toks.count { NUM_WORDS.containsKey(normLoose(it)) }
+        if (cnt < 8) return text
+        return toks.joinToString(" ") { NUM_WORDS[normLoose(it)] ?: it }
+    }
+
+    fun parseContact(textIn: String): Pair<String, String>? {
+        val text = spokenDigits(textIn)
         if (!R_SAVE.containsMatchIn(normLoose(text))) return null
         val n = norm(text)
         val pm = R_PHONE.find(n) ?: return null
@@ -315,7 +331,7 @@ object Parser {
 
     /** أول رقم تليفون في الجملة، أو null. */
     fun findPhone(text: String): String? =
-        R_PHONE.find(norm(text))?.value?.replace(Regex("[^\\d+]"), "")
+        R_PHONE.find(norm(spokenDigits(text)))?.value?.replace(Regex("[^\\d+]"), "")
 
     fun hasReminderWord(text: String): Boolean = R_REMINDER.containsMatchIn(normLoose(text))
     fun isNo(text: String): Boolean = R_NO.containsMatchIn(normLoose(text))

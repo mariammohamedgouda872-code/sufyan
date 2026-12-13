@@ -199,6 +199,7 @@ class ConversationService : Service() {
     /* ---------- فهم الأوامر ---------- */
 
     private var awakeUntil = 0L
+    private var numTries = 0
     private val nameRe = Regex("(?:يا\\s+)?(?:سفيان|سفين|سوفيان|سفيآن|sufyan|sufian|sofian)", RegexOption.IGNORE_CASE)
 
     private fun handle(input: String) {
@@ -256,7 +257,10 @@ class ConversationService : Service() {
                     mode = Mode.NORMAL
                     reply("تمام، الغيت.")
                 } else {
-                    reply("ما فهمتش الرقم. قوله أرقام، أو قول لا.")
+                    if (++numTries >= 2) {
+                        mode = Mode.NORMAL
+                        reply("مش قادر أفهم الرقم. سجّليه من زرار الأسماء في التطبيق.")
+                    } else reply("ما فهمتش الرقم. قوليه رقم رقم، أو قولي لا.")
                 }
                 return
             }
@@ -331,6 +335,7 @@ class ConversationService : Service() {
         }
         if (pPhone.isEmpty()) {
             mode = Mode.ASK_NUMBER
+            numTries = 0
             reply("مش لاقي رقم $pName. قولي الرقم أرقام، وأنا هسجله.")
             return
         }
