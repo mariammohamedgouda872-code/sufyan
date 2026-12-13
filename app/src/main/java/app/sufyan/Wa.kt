@@ -35,6 +35,26 @@ class WaSendService : AccessibilityService() {
         tryClick()
     }
 
+    /** بيعمل سحب لتحت مرة واحدة في أكبر قايمة قدامك. */
+    fun scrollOnce(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        if (root.packageName?.toString() == packageName) return false
+        var best: AccessibilityNodeInfo? = null
+        var bestArea = 0
+        val r = android.graphics.Rect()
+        fun walk(n: AccessibilityNodeInfo?, d: Int) {
+            if (n == null || d > 40) return
+            if (n.isScrollable && n.isVisibleToUser) {
+                n.getBoundsInScreen(r)
+                val a = r.width() * r.height()
+                if (a > bestArea) { bestArea = a; best = n }
+            }
+            for (i in 0 until n.childCount) walk(n.getChild(i), d + 1)
+        }
+        walk(root, 0)
+        return best?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true
+    }
+
     /** نص الشاشة اللي قدامك دلوقتي (من غير خانات الباسورد). */
     fun screenText(): String? {
         val root = rootInActiveWindow ?: return null
@@ -230,6 +250,30 @@ object Wa {
 
     fun goHome() {
         service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+    }
+
+    @Volatile var scrolling = false
+    private var scrollUntil = 0L
+    private val scrollLoop = object : Runnable {
+        override fun run() {
+            if (!scrolling) return
+            if (System.currentTimeMillis() > scrollUntil || service == null) { scrolling = false; return }
+            service?.scrollOnce()
+            main.postDelayed(this, 4500)
+        }
+    }
+
+    /** بيفضل يسحب لتحت كل كام ثانية لحد ما تقولي وقف (أو بعد نص ساعة). */
+    fun startScroll() {
+        stopScroll()
+        scrolling = true
+        scrollUntil = System.currentTimeMillis() + 30 * 60000L
+        main.postDelayed(scrollLoop, 3000)
+    }
+
+    fun stopScroll() {
+        scrolling = false
+        main.removeCallbacks(scrollLoop)
     }
 
     fun screenshot(): Boolean =

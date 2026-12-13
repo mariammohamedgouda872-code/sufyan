@@ -276,6 +276,16 @@ class ConversationService : Service() {
     private fun handle(input: String) {
         var raw = input
         note("سمعت: " + input)
+        if (Wa.scrolling) {
+            // وإحنا بنقلّب، بنسمع كلمة الإيقاف بس (عشان صوت الفيديو ما يتفهمش أوامر)
+            if (Regex("وقف|وقفي|كفايه|كفاية|اقف|ستوب|stop|خلاص").containsMatchIn(Parser.normLoose(input))) {
+                Wa.stopScroll()
+                reply("وقفت.")
+            } else {
+                handler.postDelayed({ listen() }, 200)
+            }
+            return
+        }
         if (mode == Mode.NORMAL) {
             val now = System.currentTimeMillis()
             val loose = Parser.normLoose(input)
@@ -428,6 +438,7 @@ class ConversationService : Service() {
             reply(if (l.isEmpty()) "السجل فاضي." else "آخر أسئلتك: " + l.joinToString(". ") { it.second })
             return
         }
+        if (tryMedia(raw)) return
         Extras2.handle(this, raw)?.let { reply(it); return }
         Study.handle(this, raw)?.let { reply(it); return }
         Brain.whatIf(this, raw)?.let { reply(it); return }
@@ -692,6 +703,48 @@ class ConversationService : Service() {
         if (!p.timeFound) return null
         val c = Calendar.getInstance().apply { timeInMillis = p.at }
         return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+    }
+
+    private val SOCIAL = mapOf(
+        "يوتيوب" to "com.google.android.youtube", "يوتوب" to "com.google.android.youtube",
+        "فيسبوك" to "com.facebook.katana", "فيس" to "com.facebook.katana", "انستجرام" to "com.instagram.android",
+        "انستا" to "com.instagram.android", "تيك توك" to "com.zhiliaoapp.musically", "تويتر" to "com.twitter.android", "اكس" to "com.twitter.android"
+    )
+
+    /** «ابحث عن كذا في اليوتيوب» و«قلّب في الفيس». */
+    private fun tryMedia(raw: String): Boolean {
+        val s = Parser.normLoose(raw).trim()
+        val srch = Regex("^(?:ابحث|ابحثي|دور|دوري)\\s*(?:عن|علي|على)?\\s*(.+?)\\s+(?:في|علي|ع)\\s*(?:ال)?(يوتيوب|يوتوب|فيسبوك|فيس|جوجل|انستجرام)$").find(s)
+        if (srch != null) {
+            val q = srch.groupValues[1].trim()
+            val where = srch.groupValues[2]
+            val enc = java.net.URLEncoder.encode(q, "UTF-8")
+            val url = when {
+                where.startsWith("يو") -> "https://www.youtube.com/results?search_query=$enc"
+                where.startsWith("جوجل") -> "https://www.google.com/search?q=$enc"
+                where.startsWith("انست") -> "https://www.instagram.com/explore/search/keyword/?q=$enc"
+                else -> "https://www.facebook.com/search/top?q=$enc"
+            }
+            say("بدوّر على $q في $where.") {
+                afterUnlock {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) {}
+                }
+            }
+            return true
+        }
+        val sc = Regex("^(?:قلب|قلبي|اسكرول|سكرول|اسكرولي|تصفح|تصفحي)(?:\\s*(?:في|علي|ع))?\\s*(?:ال)?(فيسبوك|فيس|يوتيوب|يوتوب|انستجرام|انستا|تيك توك|تويتر|اكس)?\\s*$").find(s) ?: return false
+        if (!Wa.enabled()) { reply("محتاج تفعّلي سفيان من إمكانية الوصول عشان أقلّب."); return true }
+        val app = sc.groupValues[1]
+        val pkg = SOCIAL[app]
+        say(if (app.isNotEmpty()) "بقلّب في $app. قولي وقف لما تحبي." else "بقلّب. قولي وقف لما تحبي.") {
+            afterUnlock {
+                if (pkg != null) {
+                    packageManager.getLaunchIntentForPackage(pkg)?.let { try { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) {} }
+                }
+                handler.postDelayed({ Wa.startScroll() }, if (pkg != null) 3500 else 500)
+            }
+        }
+        return true
     }
 
     private fun readScreen(question: String) {
