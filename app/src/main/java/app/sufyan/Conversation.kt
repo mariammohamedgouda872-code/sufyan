@@ -243,6 +243,27 @@ class ConversationService : Service() {
     private var awakeUntil = 0L
     private var numTries = 0
     private var wakeMin = 6 * 60
+    private fun lev(a: String, b: String): Int {
+        val d = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            var prev = d[0]; d[0] = i
+            for (j in 1..b.length) {
+                val t = d[j]
+                d[j] = minOf(d[j] + 1, d[j - 1] + 1, prev + if (a[i - 1] == b[j - 1]) 0 else 1)
+                prev = t
+            }
+        }
+        return d[b.length]
+    }
+
+    /** بيقبل نُطق قريب من «سفيان» عشان التعرف ما يضيّعش النداء. */
+    private fun isName(tok: String): Boolean {
+        val t = tok.trim('،', ',', '.', '؟', '?', '!').lowercase()
+        if (t.length !in 3..8) return false
+        if (t.startsWith("يا") && t.length > 4) return isName(t.substring(2))
+        return listOf("سفيان", "سوفيان", "sufyan", "sufian", "sofian").any { lev(t, it) <= 1 }
+    }
+
     private val nameRe = Regex("(?:يا\\s+)?(?:سفيان|سفين|سوفيان|سفيآن|sufyan|sufian|sofian)", RegexOption.IGNORE_CASE)
 
     private fun handle(input: String) {
@@ -251,7 +272,7 @@ class ConversationService : Service() {
         if (mode == Mode.NORMAL) {
             val now = System.currentTimeMillis()
             val loose = Parser.normLoose(input)
-            val called = nameRe.containsMatchIn(loose)
+            val called = nameRe.containsMatchIn(loose) || loose.split(Regex("\\s+")).any { isName(it) }
             if (!called && now > awakeUntil) {
                 // مش بيتكلم غير لما تنادي عليه
                 note("سمعت: «" + input + "» وتجاهلته لأنك ما قلتيش «سفيان».")
@@ -260,7 +281,7 @@ class ConversationService : Service() {
             }
             lastHeard = now
             awakeUntil = now + 20000
-            if (called) raw = loose.replace(nameRe, " ").trim()
+            if (called) raw = loose.replace(nameRe, " ").split(Regex("\\s+")).filter { !isName(it) }.joinToString(" ").trim()
             if (raw.isBlank()) {
                 say("أيوه؟") { listen() }
                 return
