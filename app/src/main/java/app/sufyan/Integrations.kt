@@ -73,6 +73,7 @@ object CalendarReader {
  * لما بتسأل، بيتبعت مع السؤال مهامك ومواعيد تقويمك عشان الرد يبقى عارف يومك.
  */
 object Gemini {
+    const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
     const val DEFAULT_MODEL = "gemini-3.8-flash"
     private const val PREF = "sufyan"
 
@@ -150,8 +151,8 @@ object Gemini {
                     return body
                 }
 
-                fun post(search: Boolean): Pair<Int, String> {
-                    val url = URL("https://generativelanguage.googleapis.com/v1beta/models/" + model(app) + ":generateContent")
+                fun post(search: Boolean, mdl: String = model(app)): Pair<Int, String> {
+                    val url = URL("https://generativelanguage.googleapis.com/v1beta/models/" + mdl + ":generateContent")
                     val c = url.openConnection() as HttpURLConnection
                     c.requestMethod = "POST"
                     c.connectTimeout = 10000
@@ -179,6 +180,14 @@ object Gemini {
                     val second = post(false)
                     code = second.first
                     txt = second.second
+                }
+                // لو الموديل الأقوى مرفوض على مفتاحك، نرجع للموديل الخفيف تلقائيًا
+                if (code !in 200..299 && model(app) != FALLBACK_MODEL) {
+                    try {
+                        val third = post(false, FALLBACK_MODEL)
+                        if (third.first in 200..299) { code = third.first; txt = third.second }
+                    } catch (e: Exception) {
+                    }
                 }
                 if (code !in 200..299) {
                     val msg = try {
