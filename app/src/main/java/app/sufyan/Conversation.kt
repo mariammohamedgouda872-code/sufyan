@@ -486,6 +486,17 @@ class ConversationService : Service() {
             reply(it)
             return
         }
+        if (Weather.isWeather(q)) {
+            Weather.answer(this, q) { w ->
+                if (!running) return@answer
+                if (w != null) reply(w) else askGemini(q)
+            }
+            return
+        }
+        askGemini(q)
+    }
+
+    private fun askGemini(q: String) {
         if (Gemini.key(this).isBlank()) {
             reply("محتاج مفتاح جوجل عشان أجاوب. ادخله من إعدادات التطبيق.")
             return
