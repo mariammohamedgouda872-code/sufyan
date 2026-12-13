@@ -5,5 +5,4 @@
     android:accessibilityFlags="flagReportViewIds|flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
     android:description="@string/acc_desc"
-    android:notificationTimeout="200"
-    android:packageNames="com.whatsapp,com.whatsapp.w4b" />
+    android:notificationTimeout="200" />

@@ -35,6 +35,24 @@ class WaSendService : AccessibilityService() {
         tryClick()
     }
 
+    /** نص الشاشة اللي قدامك دلوقتي (من غير خانات الباسورد). */
+    fun screenText(): String? {
+        val root = rootInActiveWindow ?: return null
+        if (root.packageName?.toString() == packageName) return null
+        val sb = StringBuilder()
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 40 || sb.length > 3500) return
+            if (n.isPassword) return
+            if (n.isVisibleToUser) {
+                val t = n.text?.toString()?.trim().orEmpty().ifEmpty { n.contentDescription?.toString()?.trim().orEmpty() }
+                if (t.isNotEmpty() && !sb.endsWith(t)) sb.append(t).append("\n")
+            }
+            for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
+        }
+        walk(root, 0)
+        return sb.toString().trim().ifEmpty { null }
+    }
+
     /** بيدوّر على زرار الإرسال ويدوس عليه. بيرجع true لو داس. */
     fun tryClick(): Boolean {
         if (!Wa.armed) return false

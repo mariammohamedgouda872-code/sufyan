@@ -182,6 +182,12 @@ class ConversationService : Service() {
             say("هقفل المحادثة دلوقتي. دوس على الزرار لما تحتاجني.") { stopSelf() }
             return
         }
+        if (mode == Mode.NORMAL && chain.isNotEmpty()) {
+            val nxt = chain.removeFirst()
+            awakeUntil = System.currentTimeMillis() + 20000
+            handler.postDelayed({ handle(nxt) }, 300)
+            return
+        }
         try {
             // بنستخدم نفس المتعرّف كل مرة (أخف بكتير من إنشاء واحد جديد)، ونعمل واحد جديد بس لو حصل تعليق
             val r = recognizer ?: createRecognizer(this).also { nr ->
@@ -242,6 +248,7 @@ class ConversationService : Service() {
 
     private var awakeUntil = 0L
     private var numTries = 0
+    private val chain = ArrayDeque<String>()
     private var wakeMin = 6 * 60
     private fun lev(a: String, b: String): Int {
         val d = IntArray(b.length + 1) { it }
@@ -285,6 +292,13 @@ class ConversationService : Service() {
             if (raw.isBlank()) {
                 say("أيوه؟") { listen() }
                 return
+            }
+            // سلسلة أوامر: «... وبعدين ...»
+            val parts = raw.split(Regex("\\s+(?:وبعدين|وبعد كده|بعد كده|وبعدها|ثم)\\s+")).map { it.trim() }.filter { it.isNotEmpty() }
+            if (parts.size >= 2) {
+                chain.clear()
+                parts.drop(1).forEach { chain.addLast(it) }
+                raw = parts[0]
             }
         } else lastHeard = System.currentTimeMillis()
         when (mode) {
@@ -416,6 +430,10 @@ class ConversationService : Service() {
         }
         Extras2.handle(this, raw)?.let { reply(it); return }
         Study.handle(this, raw)?.let { reply(it); return }
+        Brain.whatIf(this, raw)?.let { reply(it); return }
+        Brain.notes(this, raw)?.let { reply(it); return }
+        if (Regex("(?:اللي علي الشاشه|الشاشه دي|الشاشه)").containsMatchIn(Parser.normLoose(raw)) &&
+            Regex("لخص|اشرح|فهمني|ساعدني|رد|ايه|اقرا|اقري|فيها").containsMatchIn(Parser.normLoose(raw))) { readScreen(raw); return }
         Regex("^اكتب(?:لي|ي)?\\s*رساله\\s*(.*?)\\s*(?:ل|لـ)\\s*(\\S+)(.*)$").find(Parser.normLoose(raw))?.let { cm ->
             val nm = cm.groupValues[2]
             val who = ContactBook.find(this, nm)
@@ -674,6 +692,19 @@ class ConversationService : Service() {
         if (!p.timeFound) return null
         val c = Calendar.getInstance().apply { timeInMillis = p.at }
         return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+    }
+
+    private fun readScreen(question: String) {
+        if (!Wa.enabled()) { reply("محتاج تفعّلي سفيان من إمكانية الوصول عشان أشوف الشاشة."); return }
+        if (Wa.isLocked(this)) { reply("الموبايل مقفول. افتحيه وافتحي اللي عايزاني أشوفه."); return }
+        val txt = Wa.service?.screenText()
+        if (txt.isNullOrBlank()) { reply("مش شايف نص على الشاشة دي. جرّبي من تطبيق تاني."); return }
+        val q = Parser.normLoose(question)
+        if (Regex("^اقرا|^اقري").containsMatchIn(q)) { reply(txt.take(700)); return }
+        if (Gemini.key(this).isBlank()) { reply("محتاج مفتاح جوجل عشان أفهم الشاشة. ودي اللي مكتوب: " + txt.take(400)); return }
+        Gemini.ask(this, "ده نص ظاهر دلوقتي على شاشة موبايلي:\n\"\"\"\n" + txt + "\n\"\"\"\nطلبي: " + question + "\nجاوب باختصار بالعامية المصرية.") { ok, t ->
+            if (running) reply(t)
+        }
     }
 
     private fun readInbox() {

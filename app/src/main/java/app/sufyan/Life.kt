@@ -156,7 +156,7 @@ object Life {
         val late = tasks.count { it.at < now }
         return "صباح النور. النهاردة " + Fmt.dateLong(now) + ". " +
             (if (parts.isEmpty()) "مفيش عندك مواعيد ولا مهام." else "عندك " + parts.size + " حاجات: " + parts.take(8).joinToString("، ") + ".") +
-            (if (late > 0) " وفي $late مهمة عدّى ميعادها ولسه ما اتعلّمتش تمت." else "")
+            (if (late > 0) " وفي $late مهمة عدّى ميعادها ولسه ما اتعلّمتش تمت." else "") + " " + Brain.next(ctx, 1)
     }
 
     private fun report(ctx: Context): String {

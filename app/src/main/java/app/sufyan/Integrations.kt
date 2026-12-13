@@ -99,6 +99,11 @@ object Gemini {
         sb.append("لو سؤال طبي أو قانوني أو مالي، اديها معلومة مفيدة وقول بجملة قصيرة إنك مش بديل للمختص. لو مش متأكد من حاجة قول إنك مش متأكد ومتألفش معلومة. لو الطلب مش واضح اسأل سؤال واحد قصير. ")
         sb.append("لو السؤال عن يومها استخدم المعلومات اللي تحت. ")
         sb.append("اتكلم مع مستخدمة (مؤنث).\n")
+        val nts = Notes.all(ctx).takeLast(15)
+        if (nts.isNotEmpty()) {
+            sb.append("ملاحظات وأفكار دونتها المستخدمة (استخدمها لو السؤال عنها):\n")
+            nts.forEach { sb.append("- ").append(if (it.project.isNotEmpty()) "[" + it.project + "] " else "").append(it.text).append("\n") }
+        }
         if (Memory.enabled(ctx)) {
             val mem = Memory.all(ctx).takeLast(30)
             if (mem.isNotEmpty()) {
