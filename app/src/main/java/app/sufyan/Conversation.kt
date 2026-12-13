@@ -294,8 +294,8 @@ class ConversationService : Service() {
     }
 
     private fun confirmWa() {
-        mode = Mode.CONFIRM_WA
-        reply("هبعت ${if (pName.isNotEmpty()) "لـ $pName" else "الرسالة"}: $pMsg. أبعت؟")
+        mode = Mode.NORMAL
+        say("ببعت ${if (pName.isNotEmpty()) "لـ $pName" else "الرسالة"}.") { sendWa() }
     }
 
     /* ---------- التنفيذ ---------- */
