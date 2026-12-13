@@ -33,7 +33,7 @@ class ConversationService : Service() {
         const val CH = "sufyan_conv"
         const val NID = 4400
         const val ACT_STOP = "app.sufyan.STOP_CONV"
-        private const val IDLE_MS = 3 * 60 * 1000L
+        private const val IDLE_MS = 12 * 60 * 60 * 1000L
 
         @Volatile
         var running = false
@@ -81,7 +81,7 @@ class ConversationService : Service() {
         running = true
         startAsForeground()
         wake = (getSystemService(Context.POWER_SERVICE) as PowerManager)
-            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sufyan:conv").apply { acquire(30 * 60 * 1000L) }
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sufyan:conv").apply { acquire(12 * 60 * 60 * 1000L) }
         speaker = Speaker(this)
         lastHeard = System.currentTimeMillis()
         listen()  // ساكت لحد ما تنادي «سفيان»
@@ -120,7 +120,7 @@ class ConversationService : Service() {
         val n = Notification.Builder(this, CH)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("سفيان سامعك")
-            .setContentText("قول «خلاص» عشان أقفل")
+            .setContentText("نادي «سفيان» وقولي أمرك. قولي «سفيان خلاص» عشان أقفل")
             .setOngoing(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(Notification.Action.Builder(Icon.createWithResource(this, android.R.drawable.ic_media_pause), "إيقاف", stop).build())
