@@ -270,6 +270,11 @@ class MainActivity : Activity() {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
         }
+        if (!Inbox.enabled(this)) {
+            add("عشان سفيان يقرالك الرسايل اللي بتوصلك: فعّل «الوصول للإشعارات» لسفيان") {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+        }
         if (!Settings.canDrawOverlays(this)) {
             add("عشان يفتح واتساب بنفسه: فعّل «الظهور فوق التطبيقات» لسفيان") {
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + packageName)))

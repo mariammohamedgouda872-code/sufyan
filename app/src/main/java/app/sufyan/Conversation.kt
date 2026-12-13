@@ -351,6 +351,10 @@ class ConversationService : Service() {
             }
             return
         }
+        if (Regex("(?:اقرا|اقري|اقرى|اسمعني|سمعني|قولي).{0,12}(?:رساله|رسايل|رسائل|مسج|الواتس|ميسج)|مين.{0,12}(?:بعتلي|بعت لي|بعت)|الرساله دي من مين|وصلني ايه").containsMatchIn(Parser.normLoose(raw))) {
+            readInbox()
+            return
+        }
         var p = Parser.parse(raw, { ContactBook.phoneFor(this, it) })
         if (p.kind != "alarm" && p.phone.isEmpty()) {
             ContactBook.findIn(this, raw)?.let { who ->
@@ -507,6 +511,25 @@ class ConversationService : Service() {
             return
         }
         askGemini(q)
+    }
+
+    private fun readInbox() {
+        if (!Inbox.enabled(this)) {
+            reply("محتاج تفعّلي «الوصول للإشعارات» لسفيان من التطبيق عشان أقرا رسايلك.")
+            return
+        }
+        val fresh = Inbox.unread()
+        if (fresh.isEmpty()) {
+            reply("مفيش رسايل جديدة وصلتلك.")
+            return
+        }
+        val pick = fresh.takeLast(3)
+        pick.forEach { it.read = true }
+        val body = pick.joinToString(" ") {
+            "رسالة من " + it.sender + (if (it.group.isNotEmpty()) " في " + it.group else "") + ": " + it.text + "."
+        }
+        val more = fresh.size - pick.size
+        reply((if (pick.size > 1) "وصلك " + pick.size + " رسايل. " else "") + body + (if (more > 0) " وفي $more رسايل تانية قبلهم." else ""))
     }
 
     private fun askGemini(q: String) {
