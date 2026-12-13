@@ -96,6 +96,22 @@ object Extras2 {
     fun handle(ctx: Context, raw: String): String? {
         val s = Parser.normLoose(raw).trim()
 
+        // سطوع الشاشة (محتاج إذن «تعديل إعدادات النظام» مرة واحدة)
+        Regex("^(زود|ارفع|علي|وطي|قلل|نزل|اخفض)\\s*(?:ال)?(?:سطوع|اضاءه|نور)").find(s)?.let {
+            if (!Settings.System.canWrite(ctx)) {
+                try { ctx.startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, android.net.Uri.parse("package:" + ctx.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) {}
+                return "محتاج إذن تعديل إعدادات النظام. فعّليه لسفيان وكرري الأمر."
+            }
+            return try {
+                val cr = ctx.contentResolver
+                val cur = Settings.System.getInt(cr, Settings.System.SCREEN_BRIGHTNESS, 128)
+                val up = it.groupValues[1] in listOf("زود", "ارفع", "علي")
+                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS_MODE, Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, (cur + if (up) 60 else -60).coerceIn(10, 255))
+                if (up) "زودت السطوع." else "قللت السطوع."
+            } catch (e: Exception) { "مقدرتش أغيّر السطوع." }
+        }
+
         // كشاف
         if (Regex("(?:الكشاف|الفلاش|الشعله)").containsMatchIn(s)) {
             val off = Regex("طفي|اقفل|وقف|اطفي|اطفى").containsMatchIn(s)

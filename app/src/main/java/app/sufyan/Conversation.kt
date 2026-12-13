@@ -388,6 +388,12 @@ class ConversationService : Service() {
             reply("الغيت الروتين اليومي.")
             return
         }
+        Regex("^(?:امسح|امسحي)\\s*سجل\\s*(?:ال)?محادثات").containsMatchIn(Parser.normLoose(raw)).let { if (it) { ChatLog.clearHistoryOnly(this); history.clear(); reply("مسحت سجل المحادثات."); return } }
+        if (Regex("^سجل\\s*(?:ال)?محادثات|اخر\\s*(?:اسئله|ما سالت)").containsMatchIn(Parser.normLoose(raw))) {
+            val l = ChatLog.all(this).takeLast(3).reversed()
+            reply(if (l.isEmpty()) "السجل فاضي." else "آخر أسئلتك: " + l.joinToString(". ") { it.second })
+            return
+        }
         Extras2.handle(this, raw)?.let { reply(it); return }
         Study.handle(this, raw)?.let { reply(it); return }
         Regex("^اكتب(?:لي|ي)?\\s*رساله\\s*(.*?)\\s*(?:ل|لـ)\\s*(\\S+)(.*)$").find(Parser.normLoose(raw))?.let { cm ->
@@ -675,6 +681,7 @@ class ConversationService : Service() {
         Gemini.ask(this, q, history.toList()) { ok, text ->
             if (!running) return@ask
             if (ok) {
+                ChatLog.add(this, q, text)
                 history.add("user" to q)
                 history.add("model" to text)
                 while (history.size > 24) history.removeAt(0)

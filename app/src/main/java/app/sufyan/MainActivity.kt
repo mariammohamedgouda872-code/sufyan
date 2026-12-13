@@ -778,6 +778,15 @@ class MainActivity : Activity() {
         }
         form.addView(key)
         form.addView(model)
+        form.addView(pill("مسح السجلات والذاكرة", getColor(R.color.line), getColor(R.color.danger)) {
+            AlertDialog.Builder(this).setTitle("مسح السجلات؟")
+                .setMessage("هيتمسح سجل المحادثات وسجل العمليات والحاجات اللي طلبتي من سفيان يفتكرها. المهام والأسماء مش هتتمسح.")
+                .setPositiveButton("امسح") { _, _ -> ChatLog.clear(this); OpLog.clear(this); Toast.makeText(this, "اتمسح.", Toast.LENGTH_SHORT).show() }
+                .setNegativeButton("إلغاء", null).show()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = dp(12) }
+        })
         form.addView(pill("الرقم السري للتطبيق", getColor(R.color.line), getColor(R.color.ink)) { AppLock.editDialog(this) }.apply {
             layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = dp(12) }
