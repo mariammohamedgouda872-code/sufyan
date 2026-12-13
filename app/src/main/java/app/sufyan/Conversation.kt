@@ -611,7 +611,7 @@ class ConversationService : Service() {
     }
 
     private val APP_ALIAS = mapOf(
-        "واتساب" to "whatsapp", "واتس" to "whatsapp", "يوتيوب" to "youtube", "كروم" to "chrome", "كاميرا" to "camera",
+        "واتساب" to "whatsapp", "واتس" to "whatsapp", "واتساب" to "whatsapp", "يوتيوب" to "youtube", "يوتوب" to "youtube", "فيسبوك" to "facebook", "فيسبك" to "facebook", "ماسنجر" to "messenger", "ميسنجر" to "messenger", "جوجل" to "google", "كلاود" to "claude", "نتفلكس" to "netflix", "زوم" to "zoom", "تويتر" to "twitter", "اكس" to "x", "لينكدان" to "linkedin", "اوبر" to "uber", "كريم" to "careem", "بنك" to "bank", "فودافون" to "vodafone", "ملاحظات" to "notes", "الملاحظات" to "notes", "الحاسبه" to "calculator", "الة حاسبه" to "calculator", "معرض" to "gallery", "المعرض" to "gallery", "الرسايل" to "messages", "رسايل" to "messages", "الهاتف" to "phone", "تليفون" to "phone", "الاتصال" to "phone", "كروم" to "chrome", "كاميرا" to "camera",
         "فيسبوك" to "facebook", "انستجرام" to "instagram", "انستا" to "instagram", "تليجرام" to "telegram",
         "جيميل" to "gmail", "خرائط" to "maps", "الخرائط" to "maps", "اعدادات" to "settings", "الاعدادات" to "settings",
         "صور" to "photos", "الصور" to "photos", "تيك توك" to "tiktok", "سناب" to "snapchat", "الحاسبه" to "calculator",
@@ -647,10 +647,12 @@ class ConversationService : Service() {
             }
             return true
         }
-        val key = APP_ALIAS[target] ?: target
+        val bare = target.removePrefix("ال").replace(" ", "")
+        val key = APP_ALIAS[target] ?: APP_ALIAS[bare] ?: APP_ALIAS[target.removePrefix("ال")] ?: bare
         val pm = packageManager
         val apps = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
         val hit = apps.firstOrNull { it.loadLabel(pm).toString().let { l -> l.equals(key, true) } }
+            ?: apps.firstOrNull { it.activityInfo.packageName.lowercase().contains(key.lowercase().replace(" ", "")) && key.length >= 4 }
             ?: apps.firstOrNull { it.loadLabel(pm).toString().lowercase().contains(key.lowercase()) || Parser.normLoose(it.loadLabel(pm).toString()).contains(key) }
         if (hit == null) {
             reply("مش لاقي تطبيق اسمه $target.")
