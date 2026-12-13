@@ -25,9 +25,15 @@ object Vault {
     private const val ALIAS = "sufyan_vault"
     private const val TAG = "v1:"
 
+    @Volatile private var cachedKey: SecretKey? = null
+    private val memo = object : LinkedHashMap<String, String>(16, 0.75f, true) {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, String>?) = size > 24
+    }
+
     private fun key(): SecretKey {
+        cachedKey?.let { return it }
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        (ks.getKey(ALIAS, null) as? SecretKey)?.let { cachedKey = it; return it }
         val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         g.init(
             KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
@@ -36,7 +42,7 @@ object Vault {
                 .setKeySize(256)
                 .build()
         )
-        return g.generateKey()
+        return g.generateKey().also { cachedKey = it }
     }
 
     fun enc(plain: String): String {
@@ -53,11 +59,12 @@ object Vault {
     /** بيفك التشفير. لو النص قديم ومش مشفّر بيرجعه زي ما هو (عشان التحديث ما يضيّعش بيانات). */
     fun dec(stored: String): String {
         if (!stored.startsWith(TAG)) return stored
+        synchronized(memo) { memo[stored]?.let { return it } }
         return try {
             val raw = Base64.decode(stored.substring(TAG.length), Base64.NO_WRAP)
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, raw.copyOfRange(0, 12)))
-            String(c.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8)
+            String(c.doFinal(raw, 12, raw.size - 12), Charsets.UTF_8).also { synchronized(memo) { memo[stored] = it } }
         } catch (e: Exception) {
             ""
         }

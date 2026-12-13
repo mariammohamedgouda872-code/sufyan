@@ -159,7 +159,6 @@ class ConversationService : Service() {
         val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
         val dir = if (on) android.media.AudioManager.ADJUST_MUTE else android.media.AudioManager.ADJUST_UNMUTE
         val streams = mutableListOf(android.media.AudioManager.STREAM_NOTIFICATION, android.media.AudioManager.STREAM_SYSTEM)
-        if (!am.isMusicActive || !on) streams.add(android.media.AudioManager.STREAM_MUSIC)
         for (st in streams) {
             try { am.adjustStreamVolume(st, dir, 0) } catch (e: Exception) {}
         }
