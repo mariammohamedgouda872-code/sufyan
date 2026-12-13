@@ -537,8 +537,8 @@ class ConversationService : Service() {
     /** «افتح شات أحمد» / «افتح يوتيوب». بيرجع true لو الجملة كانت أمر فتح. */
     private fun tryOpen(raw: String): Boolean {
         val s = Parser.normLoose(raw).trim()
-        val m = Regex("^(?:لو سمحت\\s+)?افتح(?:لي|ي)?\\s+(.+)$").find(s) ?: return false
-        val target = m.groupValues[1].trim()
+        val m = Regex("^(?:لو سمحت\\s+)?(?:افتح|افتحي|افتحلي|شغل|شغلي|روح(?:\\s+(?:علي|على))?)\\s+(.+)$").find(s) ?: return false
+        val target = m.groupValues[1].trim().replace(Regex("^(?:تطبيق|برنامج|اب|ابلكيشن|app)\\s+(?:ال)?"), "").trim()
         val chat = Regex("^(?:ال)?(?:شات|محادثه|محادثة|دردشه|واتس(?:اب)?)\\s*(?:مع|بتاع|بتاعه|ل|لـ)?\\s*(.*)$").find(target)
         if (chat != null && (chat.groupValues[1].isNotBlank())) {
             val nm = chat.groupValues[1].trim()
