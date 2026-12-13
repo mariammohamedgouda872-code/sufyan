@@ -58,6 +58,16 @@ object ContactBook {
         }
     }
 
+    /** بيدوّر في الجملة كلها على أي اسم مسجّل (حتى لو لازقة فيه ل أو ب). */
+    fun findIn(ctx: Context, text: String): Person? {
+        val words = Parser.normLoose(text).split(Regex("[\\s،,.!؟?]+")).filter { it.isNotEmpty() }
+        return all(ctx).filter { key(it.name).isNotEmpty() }.sortedByDescending { key(it.name).length }.firstOrNull { p ->
+            val k = key(p.name)
+            words.any { w -> w == k || w == "ل$k" || w == "ب$k" || w == "و$k" } ||
+                (k.contains(' ') && Parser.normLoose(text).contains(k))
+        }
+    }
+
     /** الأول دفترنا، وبعدين جهات اتصال الموبايل. */
     fun phoneFor(ctx: Context, name: String): String? = find(ctx, name)?.phone ?: Contacts.findPhone(ctx, name)
 }

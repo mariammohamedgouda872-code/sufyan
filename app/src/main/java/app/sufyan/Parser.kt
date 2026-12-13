@@ -36,6 +36,7 @@ object Parser {
         "${L0}(?:ب)?(?:ال)?(صبح|صباحا|فجر|ضهر|ظهر|عصر|مغرب|ليل|مساء|مسا)${L1}|${L0}(بليل)${L1}"
     )
     private val R_CALL = Regex("${L0}(?:كلم|اكلم|كلمي|اتصل|اتصال|رن|رني|مكالمه|تليفون)")
+    private val R_SEND = Regex("${L0}(?:ابعت|ابعتي|ارسل|ارسلي|بعت)${L1}")
     private val R_WA = Regex("واتس|whatsapp", RegexOption.IGNORE_CASE)
     private val R_NAME1 = Regex("(?:اكلم|كلمي|كلم|اتصل ب|اتصل|رن علي|رن على|ابعت ل|ابعتل|قول ل|ابعت)\\s*(?:ل|ب)?(\\S{2,})")
     private val R_NAME2 = Regex("(?:^|\\s)ل(\\S{2,})")
@@ -237,6 +238,7 @@ object Parser {
         var kind = "alarm"
         if (R_WA.containsMatchIn(n)) kind = "wa"
         else if (R_CALL.containsMatchIn(n)) kind = "call"
+        else if (R_SEND.containsMatchIn(normLoose(n))) kind = "wa"
 
         var name = ""
         if (kind != "alarm") {
@@ -268,6 +270,7 @@ object Parser {
             strip(Regex("${L0}(?:ع|علي|على)?\\s*(?:ال)?واتس(?:اب)?${L1}"))
             strip(Regex("${L0}(?:و)?ابعت(?:ل\\S*|ه|ها)?${L1}"))
             if (name.isNotEmpty()) strip(Regex("${L0}ل?" + Regex.escape(norm(name))))
+            strip(Regex("${L0}(?:رساله|رسالة|مسج|ميسج)${L1}"))
             strip(Regex("${L0}(?:و?قول(?:ه|ها|و|له|لها)?)${L1}"))
             msg = s.replace(Regex("\\s+"), " ").replace(Regex("^[\\s،,.]+|[\\s،,.]+\\z"), "")
         }

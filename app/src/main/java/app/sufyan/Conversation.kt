@@ -268,7 +268,13 @@ class ConversationService : Service() {
             reply("سجلت رقم $name.")
             return
         }
-        val p = Parser.parse(raw, { ContactBook.phoneFor(this, it) })
+        var p = Parser.parse(raw, { ContactBook.phoneFor(this, it) })
+        if (p.kind != "alarm" && p.phone.isEmpty()) {
+            ContactBook.findIn(this, raw)?.let { who ->
+                val nm = Regex("(?:^|\\s)[لب]?" + Regex.escape(who.name) + "(?=\\s|$)")
+                p = p.copy(name = who.name, phone = who.phone, msg = p.msg.replace(nm, " ").replace(Regex("\\s+"), " ").trim())
+            }
+        }
         val reminder = p.timeFound || Parser.hasReminderWord(raw)
         when {
             p.kind == "call" && !reminder -> {
