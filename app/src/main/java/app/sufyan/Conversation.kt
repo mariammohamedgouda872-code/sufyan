@@ -338,6 +338,19 @@ class ConversationService : Service() {
             reply("سجلت رقم $name.")
             return
         }
+        if (Regex("سكرين\\s*شوت|سكرينشوت|لقطه\\s*(?:ل)?(?:ل)?شاشه|صور\\s*(?:ال)?شاشه|screenshot", RegexOption.IGNORE_CASE).containsMatchIn(Parser.normLoose(raw))) {
+            when {
+                !Wa.enabled() -> reply("محتاج تفعّلي سفيان من إمكانية الوصول عشان أصوّر الشاشة.")
+                Wa.isLocked(this) -> reply("الموبايل مقفول. افتحيه الأول وأنا أصوّر.")
+                else -> say("حاضر.") {
+                    handler.postDelayed({
+                        val ok = Wa.screenshot()
+                        if (!ok) reply("ما قدرتش أصوّر الشاشة على الموبايل ده.") else listen()
+                    }, 700)
+                }
+            }
+            return
+        }
         var p = Parser.parse(raw, { ContactBook.phoneFor(this, it) })
         if (p.kind != "alarm" && p.phone.isEmpty()) {
             ContactBook.findIn(this, raw)?.let { who ->

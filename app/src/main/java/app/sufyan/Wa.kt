@@ -206,6 +206,9 @@ object Wa {
         service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
     }
 
+    fun screenshot(): Boolean =
+        Build.VERSION.SDK_INT >= 28 && service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT) == true
+
     fun lockScreen() {
         if (Build.VERSION.SDK_INT >= 28) service?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
     }
