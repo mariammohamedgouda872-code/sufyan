@@ -84,7 +84,7 @@ class ConversationService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "sufyan:conv").apply { acquire(30 * 60 * 1000L) }
         speaker = Speaker(this)
         lastHeard = System.currentTimeMillis()
-        say("أيوه، سامعك.") { listen() }
+        listen()  // ساكت لحد ما تنادي «سفيان»
         return START_NOT_STICKY
     }
 
@@ -143,7 +143,6 @@ class ConversationService : Service() {
                         return
                     }
                     errors = 0
-                    lastHeard = System.currentTimeMillis()
                     handle(t)
                 }
 
@@ -177,7 +176,28 @@ class ConversationService : Service() {
 
     /* ---------- فهم الأوامر ---------- */
 
-    private fun handle(raw: String) {
+    private var awakeUntil = 0L
+    private val nameRe = Regex("(?:يا\\s+)?(?:سفيان|سفين|سوفيان|سفيآن|sufyan|sufian|sofian)", RegexOption.IGNORE_CASE)
+
+    private fun handle(input: String) {
+        var raw = input
+        if (mode == Mode.NORMAL) {
+            val now = System.currentTimeMillis()
+            val loose = Parser.normLoose(input)
+            val called = nameRe.containsMatchIn(loose)
+            if (!called && now > awakeUntil) {
+                // مش بيتكلم غير لما تنادي عليه
+                handler.postDelayed({ listen() }, 200)
+                return
+            }
+            lastHeard = now
+            awakeUntil = now + 20000
+            if (called) raw = loose.replace(nameRe, " ").trim()
+            if (raw.isBlank()) {
+                say("أيوه؟") { listen() }
+                return
+            }
+        } else lastHeard = System.currentTimeMillis()
         when (mode) {
             Mode.CONFIRM_WA -> {
                 if (Parser.isNo(raw)) {
