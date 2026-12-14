@@ -714,10 +714,15 @@ class ConversationService : Service() {
     /** «ابحث عن كذا في اليوتيوب» و«قلّب في الفيس». */
     private fun tryMedia(raw: String): Boolean {
         val s = Parser.normLoose(raw).trim()
-        val srch = Regex("^(?:ابحث|ابحثي|دور|دوري)\\s*(?:عن|علي|على)?\\s*(.+?)\\s+(?:في|علي|ع)\\s*(?:ال)?(يوتيوب|يوتوب|فيسبوك|فيس|جوجل|انستجرام)$").find(s)
+        var srch = Regex("^(?:افتح|افتحي|شغل)\\s*(?:تطبيق\\s*)?(?:ال)?(يوتيوب|يوتوب|فيسبوك|فيس|جوجل|انستجرام)\\s*(?:و|وبعدين|وبعد كده)?\\s*(?:ابحث|ابحثي|دور|دوري)\\s*(?:عن|علي|على)?\\s*(.+)$").find(s)
+            ?.let { Triple(it.groupValues[2], it.groupValues[1], 0) }
+        if (srch == null) srch = Regex("^(?:ابحث|ابحثي|دور|دوري)\\s*(?:في|علي|ع)\\s*(?:ال)?(يوتيوب|يوتوب|فيسبوك|فيس|جوجل|انستجرام)\\s*(?:عن|علي|على)\\s*(.+)$").find(s)
+            ?.let { Triple(it.groupValues[2], it.groupValues[1], 0) }
+        if (srch == null) srch = Regex("^(?:ابحث|ابحثي|دور|دوري)\\s*(?:عن|علي|على)?\\s*(.+?)\\s+(?:في|علي|ع)\\s*(?:ال)?(يوتيوب|يوتوب|فيسبوك|فيس|جوجل|انستجرام)$").find(s)
+            ?.let { Triple(it.groupValues[1], it.groupValues[2], 0) }
         if (srch != null) {
-            val q = srch.groupValues[1].trim()
-            val where = srch.groupValues[2]
+            val q = srch.first.trim()
+            val where = srch.second
             val enc = java.net.URLEncoder.encode(q, "UTF-8")
             val url = when {
                 where.startsWith("يو") -> "https://www.youtube.com/results?search_query=$enc"
