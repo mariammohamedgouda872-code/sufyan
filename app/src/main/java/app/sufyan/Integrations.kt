@@ -74,20 +74,20 @@ object CalendarReader {
  */
 object Gemini {
     const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
-    const val DEFAULT_MODEL = "gemini-3.8-flash"
+    const val DEFAULT_MODEL = "gemini-3.5-flash-lite"
     private const val PREF = "sufyan"
 
     fun key(ctx: Context): String =
         Vault.dec(ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("gem_key", "") ?: "")
 
     fun model(ctx: Context): String {
-        val m = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("gem_model3", DEFAULT_MODEL) ?: DEFAULT_MODEL
+        val m = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString("gem_model4", DEFAULT_MODEL) ?: DEFAULT_MODEL
         return m.ifBlank { DEFAULT_MODEL }
     }
 
     fun save(ctx: Context, key: String, model: String) {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
-            .putString("gem_key", Vault.enc(key.trim())).putString("gem_model3", model.trim()).apply()
+            .putString("gem_key", Vault.enc(key.trim())).putString("gem_model4", model.trim()).apply()
     }
 
     private fun systemPrompt(ctx: Context): String {
@@ -126,7 +126,7 @@ object Gemini {
     /** البحث في جوجل بيبطّئ الرد، فبنستخدمه بس للأسئلة اللي محتاجة معلومات حالية. */
     private fun needsSearch(q: String): Boolean {
         val s = Parser.normLoose(q)
-        return Regex("صلاه|اذان|الضهر|العصر|المغرب|الفجر|العشاء|الجو|طقس|حراره|امطار|اخبار|خبر|سعر|اسعار|بكام|دولار|ذهب|نتيجه|مباراه|ماتش|ترند|حاليا|اخر |الان|دلوقتي|مين رئيس|مين فاز|رمضان|عيد|مواعيد|مفتوح|فين اقرب|اقرب|الحقيقه|صحيح ان|فيلم|مسلسل|اغنيه|رياضه|بورصه|عمله|امتي|اتحدث|تحديث|اصدار|جديد").containsMatchIn(s)
+        return Regex("صلاه|اذان|الضهر|العصر|المغرب|الفجر|العشاء|الجو|طقس|حراره|امطار|اخبار|خبر|سعر|اسعار|بكام|دولار|ذهب|نتيجه|مباراه|ماتش|ترند|حاليا|اخر |مين رئيس|مين فاز|رمضان|عيد|مواعيد|مفتوح|فين اقرب|فيلم|مسلسل|اغنيه|رياضه|بورصه|عمله|امتي").containsMatchIn(s)
     }
 
     /** onDone بيتنده على الـ UI thread. لو مفيش مفتاح بيرجع ok=false والنص "NO_KEY". */

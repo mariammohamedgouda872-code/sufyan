@@ -796,7 +796,7 @@ class ConversationService : Service() {
                 ChatLog.add(this, q, text)
                 history.add("user" to q)
                 history.add("model" to text)
-                while (history.size > 24) history.removeAt(0)
+                while (history.size > 8) history.removeAt(0)
             }
             reply(text)
         }

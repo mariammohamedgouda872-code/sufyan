@@ -42,6 +42,7 @@ class Speaker(ctx: Context) : TextToSpeech.OnInitListener {
         // صوت أغلظ شبه الرجالي، وممكن المستخدم يختار صوت تاني من الإعدادات
         val prefs = app.getSharedPreferences("sufyan", Context.MODE_PRIVATE)
         tts.setPitch(prefs.getFloat("tts_pitch", 0.65f))
+        tts.setSpeechRate(1.1f)
         try {
             val all = tts.voices ?: emptySet()
             val saved = prefs.getString("tts_voice", null)
@@ -149,8 +150,8 @@ fun recognizerIntent(): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH
     .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-EG")
     .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
     .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-    .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
-    .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+    .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
+    .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 800L)
 
 fun Bundle?.allResults(): List<String> =
     this?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION) ?: emptyList()
