@@ -36,7 +36,20 @@ class WaSendService : AccessibilityService() {
     }
 
     /** بيعمل سحب لتحت مرة واحدة في أكبر قايمة قدامك. */
+    /** سحبة بالصباع من تحت لفوق. بتشتغل حتى في التطبيقات اللي مش بتعرّف القايمة بتاعتها لإمكانية الوصول (زي الفيس). */
+    private fun swipeUp(): Boolean {
+        return try {
+            val dm = resources.displayMetrics
+            val x = dm.widthPixels / 2f
+            val path = android.graphics.Path().apply { moveTo(x, dm.heightPixels * 0.72f); lineTo(x, dm.heightPixels * 0.30f) }
+            val g = android.accessibilityservice.GestureDescription.Builder()
+                .addStroke(android.accessibilityservice.GestureDescription.StrokeDescription(path, 0, 380)).build()
+            dispatchGesture(g, null, null)
+        } catch (e: Exception) { false }
+    }
+
     fun scrollOnce(): Boolean {
+        if (swipeUp()) return true
         val root = rootInActiveWindow ?: return false
         if (root.packageName?.toString() == packageName) return false
         var best: AccessibilityNodeInfo? = null
